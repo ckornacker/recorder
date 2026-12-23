@@ -1,0 +1,9 @@
+#!/bin/sh
+# One microphone and one output, both selected as defaults.
+echo '[
+ {"props":{"metadata.name":"default"},"metadata":[
+    {"subject":0,"key":"default.audio.source","value":{"name":"headset"}},
+    {"subject":0,"key":"default.audio.sink","value":{"name":"output"}}]},
+ {"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Source/Virtual","object.serial":101,"node.name":"headset"}}},
+ {"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Sink","object.serial":202,"node.name":"output"}}}
+]'

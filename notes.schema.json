@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "language": {"type": "string", "enum": ["de", "en"]},
+    "executive_summary": {"type": "array", "items": {"$ref": "#/$defs/claim"}, "maxItems": 4},
+    "decisions_and_outcomes": {"type": "array", "items": {"$ref": "#/$defs/claim"}},
+    "actions": {"type": "array", "items": {"$ref": "#/$defs/action"}},
+    "open_questions": {"type": "array", "items": {"$ref": "#/$defs/claim"}}
+  },
+  "required": ["language", "executive_summary", "decisions_and_outcomes", "actions", "open_questions"],
+  "$defs": {
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {"type": "string", "minLength": 1},
+        "evidence": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^t[0-9]{3,}$"},
+          "minItems": 1
+        }
+      },
+      "required": ["text", "evidence"]
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "task": {"type": "string", "minLength": 1},
+        "owner_quote": {"type": ["string", "null"]},
+        "owner_speaker_id": {"type": ["string", "null"]},
+        "due_phrase": {"type": ["string", "null"]},
+        "evidence": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^t[0-9]{3,}$"},
+          "minItems": 1
+        }
+      },
+      "required": ["task", "owner_quote", "owner_speaker_id", "due_phrase", "evidence"]
+    }
+  }
+}

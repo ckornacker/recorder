@@ -1,0 +1,45 @@
+{
+  "language": "en",
+  "executive_summary": [
+    {
+      "text": "Three customers will start the invoice export pilot tomorrow. The team canceled Friday’s wider rollout. A rounding error on credit notes still needs investigation.",
+      "evidence": ["t002", "t003", "t004", "t006"]
+    }
+  ],
+  "decisions_and_outcomes": [
+    {
+      "text": "Start with the three customers who have test access. Two others still lack access.",
+      "evidence": ["t003", "t004"]
+    },
+    {
+      "text": "Cancel Friday’s rollout to all customers.",
+      "evidence": ["t004"]
+    }
+  ],
+  "actions": [
+    {
+      "task": "Send the three invitations",
+      "owner_quote": "I’ll send the three invitations by noon tomorrow, Berlin time.",
+      "owner_speaker_id": "s1",
+      "due_phrase": "by noon tomorrow, Berlin time",
+      "evidence": ["t005"]
+    },
+    {
+      "task": "Check the rounding error against a real credit note",
+      "owner_quote": null,
+      "owner_speaker_id": null,
+      "due_phrase": null,
+      "evidence": ["t006", "t007"]
+    }
+  ],
+  "open_questions": [
+    {
+      "text": "Who will check the rounding error?",
+      "evidence": ["t006", "t007"]
+    },
+    {
+      "text": "When will the wider rollout happen? Lea suggested waiting for the pilot results.",
+      "evidence": ["t007", "t008"]
+    }
+  ]
+}

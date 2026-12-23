@@ -1,0 +1,107 @@
+{
+  "cohere2": {
+    "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/resolve/2216e3e003943341daeebb0bdcd82cf9f749c188/cohere-transcribe-2.1B-v2.0-Q8_0.gguf",
+    "size": 2294619296,
+    "sha256": "1c4cd29d85424305b0f9b0b16b730a153e36fd0dd80f1e66a0f2f120c31caf7a"
+  },
+  "cohere2-f16": {
+    "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/resolve/2216e3e003943341daeebb0bdcd82cf9f749c188/cohere-transcribe-2.1B-v2.0-F16.gguf",
+    "size": 4303601856,
+    "sha256": "30b03b3425be979750912f9feca47a813e44e30a4838324d5ba022dbb42a8262"
+  },
+  "cohere2-nano": {
+    "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF/resolve/4155e4a616703c5ca9c62e75b3fb73c12abaaecf/cohere-transcribe-456M-v2.0-Q8_0.gguf",
+    "size": 493259520,
+    "sha256": "5c697c255404e2dfc006c96500d34db677f2c750172065f5ff1ff3ce982fc672"
+  },
+  "vad": {
+    "url": "https://huggingface.co/sakasegawa/silero-vad-GGUF/resolve/7fcb7aa2a70c312f8579fc987b3e1cdecf9321ca/silero-vad-309K-v6.2-F32.gguf",
+    "size": 1238624,
+    "sha256": "2fc312514e5fc4fa4ffd02b25c76a4853fa4130e8fb9777d01502183b01238cb"
+  },
+  "diarizer": {
+    "url": "https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF/resolve/9096d41cb78bba7ac882b96d453e25239eac692b/Nemotron-3-Diarization-99M-Q8_0.gguf",
+    "size": 106179488,
+    "sha256": "336df6350dce2ea5ff06aa6e2b249d331a859ced13305fbb45c44bdb3c0abe20"
+  },
+  "qwen3.5-4b": {
+    "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+    "size": 2740937888,
+    "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+  },
+  "qwen3.5-9b": {
+    "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
+    "size": 5680522464,
+    "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+  },
+  "qwen4-35b-a3b-1": {
+    "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+    "size": 23664328800,
+    "sha256": "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433"
+  },
+  "qwen4-35b-a3b-2": {
+    "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+    "size": 11520258240,
+    "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+  },
+  "speech-linux": {
+    "url": "https://github.com/nyosegawa/speech.cpp/releases/download/v0.20.0/speech-0.20.0-linux-x64-cpu.zip",
+    "size": 7381692,
+    "sha256": "656efca32843612ef119de566b90fbe0599b9d451b647144cdb102903b2ac7e9"
+  },
+  "llama-linux": {
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-x64.tar.gz",
+    "size": 24501903,
+    "sha256": "20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83"
+  },
+  "speech-vulkan": {
+    "url": "https://github.com/nyosegawa/speech.cpp/releases/download/v0.20.0/speech-0.20.0-linux-x64-vulkan.zip",
+    "size": 33623729,
+    "sha256": "5f674b2d7ea2303a75f85f28255b30738c66922c9538e5f45c7eb2ad93265389"
+  },
+  "llama-vulkan": {
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-vulkan-x64.tar.gz",
+    "size": 29003767,
+    "sha256": "cf3808175fe69d93f2b5283a9585638603cb61a7b4e6bb7e03fc2f8994ebddd5"
+  },
+  "speech-macos": {
+    "url": "https://github.com/nyosegawa/speech.cpp/releases/download/v0.20.0/speech-0.20.0-macos-arm64-metal.zip",
+    "size": 6974720,
+    "sha256": "51a42cc2b0ad5e084de9f82d9d382af9b777bfeb4f7f058c7fcbc1607940be3a"
+  },
+  "llama-macos": {
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-macos-arm64.tar.gz",
+    "size": 17629551,
+    "sha256": "615d610946ca893197d29d6fe4fced29db4a65aafc06c6883617902cdf8b066c"
+  },
+  "whisper-turbo": {
+    "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q8_0.bin",
+    "size": 874188075,
+    "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1"
+  },
+  "whisper-vad": {
+    "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+    "size": 885098,
+    "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+  },
+  "gemma4-e4b": {
+    "url": "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/bfc15c382204943c3a8fff0c750b94ae2364d7a3/gemma-4-E4B-it-Q4_K_M.gguf",
+    "size": 4977171584,
+    "sha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
+  },
+  "whisper-linux": {
+    "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.61/crispasr-linux-x86_64.tar.gz",
+    "size": 46010891,
+    "sha256": "f1ada06d9b60820d5367df9b1b4f53aca3197000c2228821a9faa93cc8de474b"
+  },
+  "whisper-vulkan": {
+    "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.61/crispasr-linux-x86_64-vulkan.tar.gz",
+    "size": 73376746,
+    "sha256": "479b57c950200bd191a06682e1b08a46b99c21768c23bc0984a88ca9a20b33c3"
+  },
+  "whisper-macos": {
+    "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.61/crispasr-macos-arm64.tar.gz",
+    "size": 19436865,
+    "sha256": "d01952d298a0e9f865b0bb73fb83996acc9e54119445e6582405fdc6068f3e5e"
+  }
+}

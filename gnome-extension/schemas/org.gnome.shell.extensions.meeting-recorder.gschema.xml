@@ -1,0 +1,101 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.meeting-recorder" path="/org/gnome/shell/extensions/meeting-recorder/">
+    <key name="profile" type="s">
+      <choices>
+        <choice value="lightweight"/>
+        <choice value="recommended"/>
+        <choice value="high-accuracy"/>
+      </choices>
+      <default>'lightweight'</default>
+      <summary>Local model profile</summary>
+    </key>
+    <key name="acceleration" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="cpu"/>
+      </choices>
+      <default>'auto'</default>
+      <summary>Inference acceleration</summary>
+    </key>
+    <key name="offline" type="b">
+      <default>false</default>
+      <summary>Use cached models and runtimes only</summary>
+    </key>
+    <key name="asr-model" type="s">
+      <choices>
+        <choice value="profile"/>
+        <choice value="cohere2-nano"/>
+        <choice value="cohere2"/>
+        <choice value="cohere2-f16"/>
+        <choice value="whisper-turbo"/>
+      </choices>
+      <default>'profile'</default>
+      <summary>Speech recognition model override</summary>
+    </key>
+    <key name="summary-model" type="s">
+      <choices>
+        <choice value="profile"/>
+        <choice value="qwen3.5-4b"/>
+        <choice value="qwen3.5-9b"/>
+        <choice value="qwen4-35b-a3b"/>
+        <choice value="gemma4-e4b"/>
+      </choices>
+      <default>'profile'</default>
+      <summary>Summary model override</summary>
+    </key>
+    <key name="language" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="en"/>
+        <choice value="de"/>
+      </choices>
+      <default>'auto'</default>
+      <summary>Spoken language</summary>
+    </key>
+    <key name="summary-language" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="en"/>
+        <choice value="de"/>
+      </choices>
+      <default>'auto'</default>
+      <summary>Summary language</summary>
+    </key>
+    <key name="mic" type="s">
+      <default>''</default>
+      <summary>PipeWire microphone node</summary>
+    </key>
+    <key name="sink" type="s">
+      <default>''</default>
+      <summary>PipeWire playback node</summary>
+    </key>
+    <key name="shared-mic" type="b">
+      <default>false</default>
+      <summary>Shared microphone</summary>
+    </key>
+    <key name="mic-name" type="s">
+      <default>''</default>
+      <summary>Microphone speaker label</summary>
+    </key>
+    <key name="export-transcript" type="b">
+      <default>true</default>
+      <summary>Write transcript.md</summary>
+    </key>
+    <key name="export-summary" type="b">
+      <default>true</default>
+      <summary>Write summary.md</summary>
+    </key>
+    <key name="keep-audio" type="b">
+      <default>false</default>
+      <summary>Keep microphone and playback tracks after export</summary>
+    </key>
+    <key name="output-directory" type="s">
+      <default>''</default>
+      <summary>Parent directory for new meetings</summary>
+    </key>
+    <key name="last-meeting" type="s">
+      <default>''</default>
+      <summary>Path of the most recent recording</summary>
+    </key>
+  </schema>
+</schemalist>

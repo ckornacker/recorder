@@ -1,0 +1,16 @@
+.recorder-live {
+    color: #ff6b65;
+}
+
+.recorder-header {
+    min-width: 16em;
+    spacing: 3px;
+}
+
+.recorder-title {
+    font-weight: bold;
+}
+
+.recorder-detail {
+    font-size: 0.92em;
+}

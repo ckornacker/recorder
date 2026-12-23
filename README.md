@@ -1,0 +1,156 @@
+# Recorder
+
+Records Linux meetings, or processes existing audio, into a speaker transcript and meeting notes that link back to it. Speech recognition and notes run locally. Supports German, English and mixed speech. Use it from the command line, the GNOME top bar or as a Rust library.
+
+See the example [notes](examples/summary.md) and [transcript](examples/transcript.md).
+
+## Quick start
+
+Recorder runs on **Linux x86-64** (Vulkan or CPU) and **Apple Silicon with macOS 15 or later** (Metal). Live recording requires Linux. Building needs Rust 1.91 or later, a C compiler and CMake. WAV files work directly. Install FFmpeg for other formats.
+
+```sh
+cargo build --release --locked
+./target/release/recorder --profile lightweight meeting.wav
+```
+
+This writes `transcript.md` and `summary.md` to `meeting.wav.recording/`. Existing exports are never overwritten. The first run downloads the selected models.
+
+```sh
+# Name the speakers and choose the languages and output directory
+./target/release/recorder --language de --summary-language en \
+  --speaker '1=Lea' --speaker '2=Daniel' -o notes/kickoff kickoff.m4a
+
+# Download everything once, then work offline
+./target/release/recorder --prepare -p lightweight
+./target/release/recorder --offline -p lightweight meeting.wav
+```
+
+Run `recorder --help` for all options.
+
+## Choose exports
+
+| Exports | CLI flags | Result |
+|---|---|---|
+| Both | Default | Transcript, and notes that link to its timestamps |
+| Transcript | `--no-summary` | Skips the notes models |
+| Summary | `--no-transcript` | Notes with plain timestamps. Speech recognition still runs. |
+| Neither | `--record --no-transcript --no-summary` | Audio only. Keeps both WAV files and runs no models. |
+
+## Live recording on Linux
+
+Recording needs PipeWire with a session manager such as WirePlumber, plus `pw-dump` and `pw-record`. On Ubuntu both are in `pipewire-bin`.
+
+```sh
+./target/release/recorder --record -p lightweight -o notes/standup
+```
+
+**Press Ctrl+C once** to stop recording and start processing. Press it again to cancel. `--duration` stops automatically.
+
+Recorder captures the microphone and **all sound on the selected output**, including other apps and notifications. Muting yourself in the call app may leave the microphone recording. Obtain permission from everyone before you record.
+
+```sh
+# Find device names, then select them
+./target/release/recorder --list-devices
+./target/release/recorder --record --mic 'alsa_input.example' --sink 'alsa_output.example'
+```
+
+Devices are fixed at the start. If you move a call to another output, its sound may be missing. Recording stops with an error if a device disappears.
+
+### Recorded audio
+
+The two tracks, `mic.wav` and `system.wav`, use about 230 MB per hour. After a successful export Recorder deletes them, unless you pass `--keep-audio`, a track has no recognized speech or part of the notes is missing. They also remain after a failure or cancellation, so you can process them again.
+
+```sh
+./target/release/recorder notes/standup/mic.wav --system-audio notes/standup/system.wav \
+  -o notes/retry
+```
+
+### Speakers
+
+The microphone counts as one person. Set their name with `--mic-name`. If several people share the microphone, use `--shared-mic` to tell them apart. Use `--speaker NUMBER=NAME` with the numbers from the transcript to name everyone else. Numbers apply to one meeting only.
+
+Use a headset if possible. With loudspeakers, the microphone also picks up the call and remote speech appears twice. Recorder does no echo cancellation, so select a speakerphone or an echo-cancelled PipeWire source in that case.
+
+## GNOME Shell top bar
+
+The [Meeting Recorder extension](gnome-extension/) supports GNOME Shell 50. The installer builds the CLI and needs `gnome-extensions` and `glib-compile-schemas`.
+
+```sh
+./scripts/gnome-extension.sh install
+```
+
+Log out and back in, then enable the extension.
+
+```sh
+gnome-extensions enable meeting-recorder@ckornacker.github.io
+```
+
+Start and stop recordings from the microphone menu. The red dot appears once both devices deliver audio. Choose devices, models and exports in **Preferences…**. Changes apply to the next recording. Meetings are saved to `Recorder/` in your Documents folder by default.
+
+Locking the screen disables the extension. This stops the recording, and the CLI finishes processing in the background.
+
+Rerun the installer after updates. To uninstall, run `gnome-extensions uninstall meeting-recorder@ckornacker.github.io` and delete `~/.local/lib/meeting-recorder`. Models and meetings remain on disk.
+
+## Model profiles
+
+| `--profile` | Transcription | Notes | Correction review | Download |
+|---|---|---|---|---:|
+| `lightweight` | Cohere Transcribe 2 Nano Q8 | Qwen3.5 4B | None | 3.34 GB |
+| `recommended` (default) | Cohere Transcribe 2 Q8 | Gemma 4 E4B IT | Qwen3.5 9B | 13.06 GB |
+| `high-accuracy` | Cohere Transcribe 2 F16 | Qwen4 35B-A3B | Same model | 39.60 GB |
+
+All profiles use Silero VAD and Nemotron 3 Diarization. The GNOME extension starts with `lightweight`. Models run one after another, so they do not need to fit in memory together.
+
+**The notes model in `high-accuracy` is experimental.** Its quality and speed have not been evaluated with Recorder. It needs [about 24 GB of memory](docs/adr/0012-qwen4-high-accuracy.md).
+
+Override either model with `--asr-model` or `--summary-model`. An explicit notes model also handles corrections, so no separate reviewer runs. The [model comparison](docs/model-comparison.md) shows measured differences.
+
+| Option | Choices |
+|---|---|
+| `--asr-model` | `cohere2-nano`, `cohere2`, `cohere2-f16`, `whisper-turbo` |
+| `--summary-model` | `qwen3.5-4b`, `qwen3.5-9b`, `gemma4-e4b`, `qwen4-35b-a3b` |
+
+### Downloads and acceleration
+
+Models come from Hugging Face. The [speech.cpp](https://github.com/nyosegawa/speech.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) and, for Whisper, [CrispASR](https://github.com/CrispStrobe/CrispASR) runtimes come from GitHub. [assets.json](assets.json) pins every file by size and SHA-256. Interrupted downloads resume. Meeting content is never uploaded.
+
+Files are cached in `~/.cache/recorder` on Linux and `~/Library/Caches/recorder` on macOS. Change this with `--cache-dir`.
+
+On Linux, Recorder prefers a discrete Vulkan GPU and falls back to the CPU if a step fails. Use `--cpu-only` to skip Vulkan.
+
+## Accuracy and limits
+
+- **Review tasks, deadlines and names against the linked turns.** Recorder checks that citations exist and takes task owners from the quoted speaker, but a valid link does not guarantee a correct summary.
+- Turns without a clear speaker are labeled unknown. Two people talking at once on the same track can obscure each other. Each track supports up to eight speakers.
+- Cohere handles mixed German and English with `--language auto`. Whisper detects one language per file.
+- [Longer meetings](docs/adr/0010-independent-note-windows.md) are split into windows and merged. Similar items can appear twice. If a window fails, the notes mark the missing time range.
+- **Changed during the meeting** lists decisions, tasks and questions that a later statement replaced, with evidence for both versions.
+
+## Headless integration
+
+`--json` writes progress as JSON lines for desktop frontends. The same pipeline is available as a blocking Rust API. See [Integration](docs/integration.md).
+
+## Development
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+gjs -m tests/gnome/test.js
+```
+
+These need no models, network or audio devices. `./scripts/gnome-extension.sh pack` validates the settings schema and builds the extension archive without installing it.
+
+Two more tests are opt-in. The second needs a prepared `lightweight` cache and a recording with speech.
+
+```sh
+cargo test --lib verify_download_and_resume -- --ignored
+RECORDER_TEST_CACHE="$HOME/.cache/recorder" RECORDER_TEST_AUDIO=meeting.wav \
+  cargo test --release --test cli offline_meeting -- --ignored
+```
+
+The [decision records](docs/adr/README.md) explain the design. [RESEARCH.md](RESEARCH.md) covers alternatives and ideas for future work.
+
+## License
+
+Recorder and its GNOME extension are available under the [MIT License](LICENSE). Downloaded runtimes and models have their own terms. speech.cpp, llama.cpp, CrispASR, Silero VAD and Whisper use the MIT License. Cohere Transcribe 2, Qwen and Gemma 4 use Apache 2.0. Nemotron 3 Diarization uses OpenMDW 1.1.

@@ -1,0 +1,60 @@
+#!/bin/bash
+# Synthetic JSONL job. Do not start PipeWire or read the caller's recordings.
+set -eu
+[[ "$1 $2 $3" == '--record --json --stop-on-eof' ]]
+[[ "$4 $5 $6" == '--profile high-accuracy --output-dir' ]]
+output="$7"
+shift 7
+has() {
+    local needle=$1
+    shift
+    for flag in "$@"; do
+        if [[ "$flag" == "$needle" ]]; then return 0; fi
+    done
+    return 1
+}
+has --offline "$@"
+if [[ "$output" == *-only ]]; then
+    for flag in '--mic=mic A' '--sink=output' '--mic-name=Lea & Jan' --language=de --summary-language=en --asr-model=cohere2-nano --summary-model=qwen3.5-4b; do
+        has "$flag" "$@"
+    done
+fi
+case "$output" in
+    */malformed) echo 'not JSON'; exit 1 ;;
+    */unexpected) exit 0 ;;
+esac
+trap 'echo "{\"event\":\"cancelled\"}"; exit 130' INT
+echo '{"event":"recording","mic":"source","sink":"output"}'
+cat >/dev/null
+if [[ "$output" == */detach ]]; then
+    touch "$output"
+    exit 0
+fi
+echo '{"event":"recorded","duration_ms":1000}'
+case "$output" in
+    */audio-only)
+        has --keep-audio "$@"
+        has --no-summary "$@"
+        has --no-transcript "$@"
+        echo '{"event":"complete","transcript":null,"summary":null}'
+        exit 0 ;;
+    */summary-only)
+        has --no-transcript "$@"
+        printf '{"event":"complete","transcript":null,"summary":"%s/summary.md"}\n' "$output"
+        exit 0 ;;
+    */transcript-only)
+        has --no-summary "$@"
+        printf '{"event":"complete","transcript":"%s/transcript.md","summary":null}\n' "$output"
+        exit 0 ;;
+esac
+echo '{"event":"transcribing","track":"mic"}'
+echo '{"event":"transcribing","track":"system"}'
+echo '{"event":"diarizing"}'
+printf '{"event":"transcript","path":"%s/transcript.md","turns":2}\n' "$output"
+echo '{"event":"summarizing","part":1,"total":2}'
+case "$output" in
+    */fail) echo '{"event":"error","message":"summary failed"}'; exit 1 ;;
+    */cancel) sleep 0.2; exit 1 ;;
+    */mismatch) echo '{"event":"complete","transcript":"elsewhere","summary":"elsewhere"}'; exit 0 ;;
+esac
+printf '{"event":"complete","transcript":"%s/transcript.md","summary":"%s/summary.md"}\n' "$output" "$output"

@@ -1,0 +1,15 @@
+#!/bin/bash
+# Streams a constant byte per device and stores its PID in the working directory.
+# FAIL names a serial that disconnects. SLOW_STOP delays the exit after SIGINT.
+case "$*" in
+  "--target 101 "*"stream.capture.sink = false"*) printf -v pcm '%0640d' 0 ;;
+  "--target 202 "*"stream.capture.sink = true"*) printf -v pcm '%0640s' '' ;;
+  *) exit 99 ;;
+esac
+trap 'if [[ -n "$SLOW_STOP" ]]; then echo stop > stopping; /bin/sleep .25; fi; exit 1' INT
+echo $$ > "$2.pid"
+for ((i=0;i<200;i++)); do
+    printf '%s' "$pcm"
+    /bin/sleep .02
+    if [[ "$FAIL" == "$2" && $i == 5 ]]; then exit 1; fi
+done

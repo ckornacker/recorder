@@ -1,0 +1,620 @@
+//! Timed transcription and speaker turns.
+use crate::{
+    AsrModel, Event, Language, Meeting, Recorder, Track,
+    assets::{SpeechAssets, WhisperRuntime},
+};
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+/// Voices the diarizer can tell apart on one track.
+const MAX_SPEAKERS: usize = 8;
+
+/// speech.cpp output for one file.
+#[derive(Deserialize)]
+struct Recognition {
+    file: PathBuf,
+    text: String,
+    stop: String,
+    #[serde(default)]
+    tokens: Vec<Word>,
+    #[serde(default)]
+    segments: Vec<Word>,
+}
+
+enum Passage {
+    Timed(Vec<Word>),
+    Untimed(String),
+}
+
+#[derive(Deserialize)]
+struct Word {
+    start: f64,
+    end: f64,
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct Diarization {
+    segments: Vec<Interval>,
+}
+
+/// Activity of one voice. Speakers count from 0.
+#[derive(Deserialize)]
+struct Interval {
+    start: f64,
+    end: f64,
+    speaker: u8,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Turn {
+    /// Citation ID such as `t001`, assigned by [`order_turns`].
+    pub id: String,
+    pub start: Option<f64>,
+    /// 0 for a personal microphone. `None` if attribution is uncertain.
+    pub speaker: Option<u8>,
+    pub overlap: bool,
+    pub text: String,
+}
+
+/// ID of a speaker in prompts and notes.
+pub(crate) fn speaker_id(n: u8) -> String {
+    format!("s{n}")
+}
+
+pub(crate) struct Transcription {
+    pub turns: Vec<Turn>,
+    pub speech_on_all_tracks: bool,
+}
+
+/// Lower thresholds pick up quiet voices. See ADRs 0007 to 0009.
+fn vad_args(model: AsrModel) -> &'static [&'static str] {
+    match model {
+        AsrModel::Cohere2Nano | AsrModel::Cohere2 => &["--threshold", "0.05"],
+        AsrModel::WhisperTurbo => &["--vad-threshold", "0.05"],
+        AsrModel::Cohere2F16 => &[],
+    }
+}
+
+fn read_recognitions(json: &[u8], files: &[&Path]) -> Result<Vec<Recognition>> {
+    let results = serde_json::Deserializer::from_slice(json)
+        .into_iter::<Recognition>()
+        .collect::<Result<Vec<_>, _>>()
+        .context("reading speech.cpp recognition output")?;
+    ensure!(
+        results
+            .iter()
+            .map(|r| r.file.as_path())
+            .eq(files.iter().copied()),
+        "speech.cpp returned unexpected tracks"
+    );
+    Ok(results)
+}
+
+fn whisper_words(json: &[u8]) -> Result<Vec<Word>> {
+    #[derive(Deserialize)]
+    struct Output {
+        transcription: Vec<Segment>,
+    }
+    #[derive(Deserialize)]
+    struct Segment {
+        offsets: Offsets,
+        text: String,
+    }
+    #[derive(Deserialize)]
+    struct Offsets {
+        from: u64,
+        to: u64,
+    }
+    let output: Output = serde_json::from_slice(json)?;
+    let mut words = Vec::new();
+    for segment in output.transcription {
+        let text = segment.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let Offsets { from, to } = segment.offsets;
+        ensure!(to >= from, "invalid Whisper timing");
+        // Whisper strips leading spaces from its word-sized segments.
+        words.push(Word {
+            start: from as f64 / 1000.,
+            end: to as f64 / 1000.,
+            text: format!(" {text}"),
+        });
+    }
+    Ok(words)
+}
+
+impl<F: Fn(Event)> Recorder<F> {
+    pub(crate) fn transcribe(
+        &self,
+        assets: &SpeechAssets,
+        wav: &Path,
+        system: Option<&Path>,
+        job: &Meeting,
+        work: &Path,
+    ) -> Result<Transcription> {
+        let tracks = match system {
+            Some(system) => vec![(wav, Some(Track::Mic)), (system, Some(Track::System))],
+            None => vec![(wav, None)],
+        };
+        // One process loads the model once and recognizes each file separately.
+        for &(_, track) in &tracks {
+            self.emit(Event::Transcribing { track });
+        }
+        let files: Vec<_> = tracks.iter().map(|&(file, _)| file).collect();
+        let results = match &assets.whisper {
+            Some(runtime) => self.whisper(assets, runtime, &files, job.language, work)?,
+            None => self.cohere(assets, &files, job.language)?,
+        };
+        let shared_mic = system.is_some() && job.shared_mic;
+        let mut turns = vec![];
+        let mut recognized_tracks = 0;
+        for ((file, track), passage) in tracks.into_iter().zip(results) {
+            let personal_mic = track == Some(Track::Mic) && !shared_mic;
+            let track_turns = match passage {
+                Passage::Timed(words) if words.is_empty() => {
+                    self.warn(match track {
+                        Some(track) => format!("No speech detected on the {track} track"),
+                        None => "No speech detected".into(),
+                    });
+                    continue;
+                }
+                Passage::Timed(words) if personal_mic => join(&words, None),
+                Passage::Timed(words) => {
+                    let intervals = self.diarize(assets, file)?;
+                    join(&words, Some(&intervals))
+                }
+                Passage::Untimed(text) => vec![Turn {
+                    id: String::new(),
+                    start: None,
+                    speaker: personal_mic.then_some(0),
+                    overlap: false,
+                    text,
+                }],
+            };
+            if track_turns.iter().any(|t| !t.text.trim().is_empty()) {
+                recognized_tracks += 1;
+            }
+            turns.extend(track_turns.into_iter().map(|turn| (track, turn)));
+        }
+        Ok(Transcription {
+            turns: order_turns(turns, shared_mic),
+            speech_on_all_tracks: recognized_tracks == files.len(),
+        })
+    }
+
+    fn cohere(
+        &self,
+        assets: &SpeechAssets,
+        files: &[&Path],
+        language: Language,
+    ) -> Result<Vec<Passage>> {
+        let mut command = Command::new(&assets.speech);
+        command
+            .arg("asr")
+            .arg(&assets.asr)
+            .arg("--vad")
+            .arg(&assets.vad)
+            .args(vad_args(self.settings.asr()))
+            .args([
+                "--max-speech-duration-s",
+                "25",
+                "--timestamps",
+                "--transcript-mode",
+                "verbatim",
+                "--format",
+                "json",
+                "--language",
+                language.code(),
+            ])
+            .args(files);
+        let mut gpu = assets.vulkan.as_ref();
+        let out = self.inference(command, &mut gpu)?;
+        read_recognitions(&out, files)?
+            .into_iter()
+            .map(|r| self.passage(r))
+            .collect()
+    }
+
+    /// Prefer word timing, then sentence timing, then untimed text.
+    fn passage(&self, result: Recognition) -> Result<Passage> {
+        ensure!(
+            result.stop == "complete",
+            "transcription stopped early ({})",
+            result.stop
+        );
+        if result.text.trim().is_empty() {
+            return Ok(Passage::Timed(vec![]));
+        }
+        let complete = |words: &[Word]| {
+            let text: String = words.iter().map(|w| w.text.as_str()).collect();
+            text.split_whitespace().eq(result.text.split_whitespace())
+        };
+        if complete(&result.tokens) {
+            Ok(Passage::Timed(result.tokens))
+        } else if complete(&result.segments) {
+            self.warn("Using sentence timing because word timing is incomplete");
+            Ok(Passage::Timed(result.segments))
+        } else {
+            self.warn("Missing timing. Keeping text without guessing timestamps");
+            Ok(Passage::Untimed(result.text))
+        }
+    }
+
+    fn whisper(
+        &self,
+        assets: &SpeechAssets,
+        runtime: &WhisperRuntime,
+        files: &[&Path],
+        language: Language,
+        work: &Path,
+    ) -> Result<Vec<Passage>> {
+        let mut command = Command::new(&runtime.program);
+        command
+            .arg("--model")
+            .arg(&assets.asr)
+            .args(["--vad", "--vad-model"])
+            .arg(&assets.vad)
+            .args(vad_args(AsrModel::WhisperTurbo))
+            .args([
+                "--language",
+                language.code(),
+                "--max-len",
+                "1",
+                "--split-on-word",
+                "--output-json",
+            ]);
+        // By default the output lands beside the recording.
+        let outputs: Vec<_> = (0..files.len())
+            .map(|i| work.join(format!("whisper-{i}")))
+            .collect();
+        for output in &outputs {
+            command.arg("--output-file").arg(output);
+        }
+        command.args(files);
+        let mut gpu = runtime.vulkan.as_ref();
+        self.inference(command, &mut gpu)?;
+        outputs
+            .iter()
+            .map(|path| {
+                let json =
+                    fs::read(path.with_extension("json")).context("missing Whisper track")?;
+                Ok(Passage::Timed(whisper_words(&json)?))
+            })
+            .collect()
+    }
+
+    /// Diarize a whole track in one pass to keep speaker numbers across pauses.
+    fn diarize(&self, assets: &SpeechAssets, wav: &Path) -> Result<Vec<Interval>> {
+        self.emit(Event::Diarizing);
+        let mut command = Command::new(&assets.speech);
+        command
+            .arg("diarize")
+            .arg(&assets.diarizer)
+            .args(["--format", "json"])
+            .arg(wav);
+        let mut gpu = assets.vulkan.as_ref();
+        let mut diar: Diarization = serde_json::from_slice(&self.inference(command, &mut gpu)?)
+            .context("reading speech.cpp diarization output")?;
+        diar.segments.sort_by(|a, b| a.start.total_cmp(&b.start));
+        ensure!(
+            diar.segments
+                .iter()
+                .all(|s| usize::from(s.speaker) < MAX_SPEAKERS
+                    && s.start >= 0.0
+                    && s.end >= s.start),
+            "invalid diarization intervals"
+        );
+        Ok(diar.segments)
+    }
+}
+
+/// Merge both tracks by start time and assign IDs by position. Untimed turns
+/// come last. A shared microphone needs new speaker numbers, because both
+/// tracks count from 1.
+fn order_turns(mut turns: Vec<(Option<Track>, Turn)>, shared_mic: bool) -> Vec<Turn> {
+    turns.sort_by(|(_, a), (_, b)| {
+        a.start
+            .unwrap_or(f64::INFINITY)
+            .total_cmp(&b.start.unwrap_or(f64::INFINITY))
+    });
+    let mut numbers = BTreeMap::new();
+    turns
+        .into_iter()
+        .enumerate()
+        .map(|(index, (track, mut turn))| {
+            turn.id = format!("t{:03}", index + 1);
+            if shared_mic && let Some(local) = turn.speaker {
+                let next = numbers.len() as u8 + 1;
+                turn.speaker = Some(*numbers.entry((track, local)).or_insert(next));
+            }
+            turn
+        })
+        .collect()
+}
+
+/// Find who spoke a word and whether voices overlapped during it. Silence and
+/// close ties are too unreliable to name a speaker.
+fn assign(word: &Word, segments: &[Interval]) -> (Option<u8>, bool) {
+    let end = word.end.max(word.start + 0.001);
+    let mut scores = [0f64; MAX_SPEAKERS];
+    let mut overlap = false;
+    let mut last_end = word.start;
+    for segment in segments.iter().take_while(|s| s.start < end) {
+        let start = segment.start.max(word.start);
+        let stop = segment.end.min(end);
+        if stop <= start {
+            continue;
+        }
+        if start < last_end {
+            overlap = true;
+        }
+        last_end = last_end.max(stop);
+        scores[usize::from(segment.speaker)] += stop - start;
+    }
+    let mut ranked: Vec<(u8, f64)> = (1..).zip(scores).collect();
+    ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+    let (speaker, best) = ranked[0];
+    let certain = best > 0.0 && ranked[1].1 < 0.8 * best;
+    (certain.then_some(speaker), overlap)
+}
+
+/// Group words into turns, splitting at speaker changes, pauses and a maximum
+/// length. Without diarization every word belongs to speaker 0.
+fn join(words: &[Word], diarization: Option<&[Interval]>) -> Vec<Turn> {
+    let mut turns: Vec<Turn> = vec![];
+    let segments = diarization.unwrap_or_default();
+    let mut first = 0;
+    let mut last_end = 0.0;
+    for word in words {
+        while first < segments.len() && segments[first].end <= word.start {
+            first += 1;
+        }
+        let (speaker, overlap) = match diarization {
+            Some(_) => assign(word, &segments[first..]),
+            None => (Some(0), false),
+        };
+        if let Some(t) = turns.last_mut().filter(|t| {
+            t.speaker == speaker
+                && t.overlap == overlap
+                && word.start - last_end < 1.6
+                && t.start.is_some_and(|start| word.start - start < 30.0)
+                && t.text.len() < 600
+        }) {
+            t.text.push_str(&word.text);
+        } else {
+            turns.push(Turn {
+                id: String::new(),
+                start: Some(word.start),
+                speaker,
+                overlap,
+                text: word.text.trim_start().to_owned(),
+            });
+        }
+        last_end = word.end;
+    }
+    turns
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Cancellation, Settings, retention_reason};
+    use std::cell::Cell;
+
+    fn transcribe(input: &str, system: Option<&str>, shared_mic: bool) -> (Transcription, String) {
+        let assets = SpeechAssets::stub(Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/speech.sh"
+        )));
+        let work = assets.speech.parent().unwrap();
+        let events = Cell::new(0);
+        let recorder = Recorder::new(Settings::new(work), Cancellation::default(), |event| {
+            if matches!(event, Event::Diarizing) {
+                events.set(events.get() + 1);
+            }
+        });
+        let job = Meeting {
+            shared_mic,
+            ..Meeting::default()
+        };
+        let result = recorder
+            .transcribe(&assets, Path::new(input), system.map(Path::new), &job, work)
+            .unwrap();
+        let calls = fs::read_to_string(assets.speech.with_extension("calls")).unwrap_or_default();
+        assert_eq!(events.get(), calls.lines().count());
+        (result, calls)
+    }
+
+    #[test]
+    fn shared_mic_numbers_distinct_voices_in_merged_order() {
+        let speakers = |t: &Transcription| t.turns.iter().map(|t| t.speaker).collect::<Vec<_>>();
+        let (personal, calls) = transcribe("mic.wav", Some("system.wav"), false);
+        assert_eq!(calls, "system.wav\n");
+        assert_eq!(speakers(&personal), [Some(1), Some(0), Some(1)]);
+        let (shared, calls) = transcribe("mic.wav", Some("system.wav"), true);
+        assert_eq!(calls, "mic.wav\nsystem.wav\n");
+        assert_eq!(
+            speakers(&shared),
+            [Some(1), Some(2), None, Some(3), Some(2), Some(1)]
+        );
+        let (mixed, calls) = transcribe("mic.wav", None, true);
+        assert_eq!(calls, "mic.wav\n");
+        assert_eq!(speakers(&mixed), [Some(1), None, Some(8), Some(1)]);
+    }
+
+    #[test]
+    fn retention_counts_speech_on_each_track_even_without_attribution() {
+        for shared in [false, true] {
+            let mic_call = if shared { "mic.wav\n" } else { "" };
+            let both = format!("{mic_call}system.wav\n");
+            for (mic, system, keep, expected_calls) in [
+                ("silent.wav", "system.wav", true, "system.wav\n"),
+                ("mic.wav", "silent.wav", true, mic_call),
+                ("mic.wav", "system.wav", false, &both),
+                ("untimed.wav", "untimed.wav", false, ""),
+            ] {
+                let (result, calls) = transcribe(mic, Some(system), shared);
+                assert_eq!(calls, expected_calls);
+                assert_eq!(
+                    retention_reason(result.speech_on_all_tracks, false).is_some(),
+                    keep,
+                    "{mic}, {system}, shared={shared}"
+                );
+                assert!(retention_reason(result.speech_on_all_tracks, true).is_some());
+                if mic == "untimed.wav" {
+                    assert_eq!(result.turns[0].speaker, (!shared).then_some(0));
+                    assert_eq!(result.turns[1].speaker, None);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_quantized_cohere_and_whisper_use_sensitive_detection() {
+        for (model, args) in [
+            (AsrModel::Cohere2Nano, &["--threshold", "0.05"][..]),
+            (AsrModel::Cohere2, &["--threshold", "0.05"]),
+            (AsrModel::Cohere2F16, &[]),
+            (AsrModel::WhisperTurbo, &["--vad-threshold", "0.05"]),
+        ] {
+            assert_eq!(vad_args(model), args);
+        }
+    }
+
+    #[test]
+    fn paired_results_must_match_the_input_tracks_in_order() {
+        let mic = Path::new("mic.wav");
+        let system = Path::new("system.wav");
+        let json = br#"{"file":"mic.wav","text":"","stop":"complete"}
+            {"file":"system.wav","text":"Hello","stop":"complete"}"#;
+        let paired = read_recognitions(json, &[mic, system]).unwrap();
+        assert_eq!(paired[1].text, "Hello");
+        assert!(read_recognitions(json, &[system, mic]).is_err());
+        assert!(read_recognitions(json, &[mic]).is_err());
+        assert!(read_recognitions(&[], &[mic, system]).is_err());
+    }
+
+    #[test]
+    fn whisper_converts_milliseconds_and_keeps_word_boundaries() {
+        let words = whisper_words(
+            br#"{"transcription":[
+            {"offsets":{"from":0,"to":100},"text":""},
+            {"offsets":{"from":1250,"to":1420},"text":"Guten"},
+            {"offsets":{"from":1420,"to":1750},"text":" Tag!"} ]}"#,
+        )
+        .unwrap();
+        assert_eq!(words[0].start, 1.25);
+        assert_eq!(words[1].end, 1.75);
+        assert_eq!(join(&words, None)[0].text, "Guten Tag!");
+        assert!(
+            whisper_words(br#"{"transcription":[]}"#)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(whisper_words(br#"{"transcription":[{"text":"oops"}]}"#).is_err());
+    }
+
+    fn interval(start: f64, end: f64, speaker: u8) -> Interval {
+        Interval {
+            start,
+            end,
+            speaker,
+        }
+    }
+
+    fn word(start: f64, text: &str) -> Word {
+        Word {
+            start,
+            end: start + 0.4,
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn splits_inside_sentence_preserving_reappearing_voice() {
+        let words = [
+            word(0.1, "Guten"),
+            word(0.5, " Tag."),
+            word(1.0, " Hello!"),
+            word(3.0, " Danke."),
+        ];
+        let turns = join(
+            &words,
+            Some(&[
+                interval(0., 1.05, 0),
+                interval(1.05, 2., 1),
+                interval(3., 4., 0),
+            ]),
+        );
+        assert_eq!(
+            turns.iter().map(|t| t.speaker).collect::<Vec<_>>(),
+            [Some(1), Some(2), Some(1)]
+        );
+        assert_eq!(turns[0].text, "Guten Tag.");
+    }
+
+    #[test]
+    fn interleaves_both_tracks_and_renumbers_evidence_without_losing_overlaps() {
+        let mut mic = join(
+            &[word(1., "One"), word(1.3, " two"), word(4., "Three")],
+            None,
+        );
+        let system = join(
+            &[word(0., "Before"), word(1.2, "During"), word(6., "After")],
+            Some(&[
+                interval(0., 1., 0),
+                interval(1., 3., 1),
+                interval(6., 7., 0),
+            ]),
+        );
+        mic.push(Turn {
+            start: None,
+            text: "Untimed".into(),
+            ..mic[0].clone()
+        });
+        let mut turns: Vec<_> = mic.into_iter().map(|t| (Some(Track::Mic), t)).collect();
+        turns.extend(system.into_iter().map(|t| (Some(Track::System), t)));
+        let turns = order_turns(turns, false);
+        assert_eq!(
+            turns
+                .iter()
+                .map(|t| (t.id.as_str(), t.speaker, t.text.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("t001", Some(1), "Before"),
+                ("t002", Some(0), "One two"),
+                ("t003", Some(2), "During"),
+                ("t004", Some(0), "Three"),
+                ("t005", Some(1), "After"),
+                ("t006", Some(0), "Untimed"),
+            ]
+        );
+    }
+
+    #[test]
+    fn no_invented_attribution_for_gaps_or_ties() {
+        assert_eq!(assign(&word(0., "test"), &[]), (None, false));
+        assert_eq!(
+            assign(
+                &word(0., "test"),
+                &[interval(0., 1., 0), interval(0., 1., 1)]
+            ),
+            (None, true)
+        );
+        assert_eq!(
+            assign(
+                &word(0., "test"),
+                &[interval(0., 0.2, 0), interval(0.2, 1., 1)]
+            ),
+            (None, false)
+        );
+    }
+}

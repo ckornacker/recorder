@@ -1,0 +1,27 @@
+# Recorder
+
+Local Rust meeting transcription and Markdown notes for German and English. See [README.md](README.md) for supported platforms, profiles and CLI behavior. [Decision records](docs/adr/README.md) cover design rationale and [RESEARCH.md](RESEARCH.md) future work.
+
+## Code map
+
+- Keep `src/main.rs` focused on CLI arguments, signals and output. Put reusable orchestration in `src/lib.rs`. Frontends rely on the headless API and the [JSONL event stream](docs/integration.md).
+- `gnome-extension/` contains the GNOME Shell panel, preferences and asynchronous CLI controller. Keep settings shared through GSettings and snapshot them at recording start. See [setup](README.md#gnome-shell-top-bar) and [frontend checks](README.md#development).
+- `src/pipewire.rs` handles Linux capture. `src/process.rs` runs decoders and inference tools. `src/models.rs` defines model choices for inference and frontend discovery. `src/assets.rs` verifies downloads against `assets.json`.
+- `src/speech.rs` builds speaker turns. `src/notes.rs` generates and validates notes, with prompts, windowing and merging in `src/notes/`. `src/markdown.rs` renders both exports. Keep [the prompt](summary-prompt.md), [schema](notes.schema.json) and Rust types in sync.
+
+## Invariants
+
+- Keep meeting data local. Honor `--offline`. Use synthetic test inputs and leave personal recordings and exports untouched.
+- Transcribe mic and playback separately. Reserve speaker 0 for a dedicated mic. Assign final turn IDs after merging so summary citations resolve.
+- Stopping capture starts processing. Cancellation aborts the job. Preserve recoverable audio on failure or cancellation.
+- Never overwrite exports. Save the transcript first when enabled. Audio-only recordings always keep both tracks.
+
+## Checks
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+Default tests need no models, network or audio devices. See [Development](README.md#development) for opt-in integration tests.

@@ -1,0 +1,61 @@
+# Integration
+
+## Command line
+
+Start one process per job with `--json` and read stdout line by line. Events
+carry paths, status and progress but no transcript text.
+
+```sh
+recorder --json --offline -p lightweight -o out meeting.wav
+recorder --json --record --stop-on-eof -o out
+```
+
+With `--stop-on-eof`, keep stdin open while recording. Closing it stops the
+recording and starts processing, even if the frontend crashes. SIGINT and
+SIGTERM do the same. A second signal, or any signal outside a recording,
+cancels the job.
+
+| Event | Fields | Meaning |
+|---|---|---|
+| `recording` | `mic`, `sink` | Both devices deliver audio |
+| `recorded` | `mic`, `system`, `duration_ms` | Capture finished and both files are saved |
+| `decoding` | | Reading an input file |
+| `preparing` | `profile` | Checking models and runtimes |
+| `verifying` | `file` | Checking a cached file |
+| `download` | `file`, `bytes`, `total` | Download progress |
+| `vulkan` | `device` | GPU selected for the next step |
+| `transcribing` | `track` for paired audio | `mic` or `system`. Both tracks run as one step. |
+| `diarizing` | | Identifying speakers, once per track that needs it |
+| `transcript` | `path`, `turns` | Transcript saved |
+| `summarizing` | `part`, `total` | Progress across notes steps |
+| `warning` | `message` | The job continues |
+| `complete` | `transcript`, `summary` | Paths of the exports, or `null` if disabled |
+| `ready` | | `--prepare` finished |
+| `cancelled` | | The job was cancelled |
+| `error` | `message` | The job failed |
+
+Exit codes are 0 for success, 1 for a processing error, 2 for invalid arguments
+and 130 for cancellation. Argument errors and help are plain text.
+
+Two queries print a single event without starting a job.
+
+- `--capabilities --json` lists profiles, their models and download sizes, and
+  all model choices with display names. `capture_backend` is `null` if the
+  build cannot record.
+- `--list-devices --json` lists PipeWire devices with their `kind` (`mic` or
+  `sink`), `serial`, `name` and `description`.
+
+On macOS, a frontend can capture audio itself and pass two aligned files with
+`recorder mic.wav --system-audio system.wav`.
+
+The [GNOME extension](../gnome-extension/recorder.js) is a complete example.
+
+## Rust library
+
+The [crate documentation](../src/lib.rs) has a complete example. `Recorder` runs
+each job on the calling thread, so use a worker thread. Clones of `Cancellation`
+and `StopRecording` control it from elsewhere.
+
+The caller owns the recorded files. `Outputs::audio_retention_reason` is set if
+a track had no recognized speech or part of the notes is missing. Keep the audio
+in that case.

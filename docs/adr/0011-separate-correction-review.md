@@ -40,10 +40,11 @@ summary citations to the evidence supplied to the writer. Keep the Rust
 checks for section, timing and citations.
 
 Wrong pairs remain possible even with valid IDs, so both modes keep every
-accepted pair visible in **Changed during the meeting** or
-**Im Meeting geändert**. Show the earlier and later items with their own
-citations, owners and deadlines. Record each pair before filtering so a later correction cannot hide
-an intermediate version. Keep this history out of the summary input.
+accepted pair visible in **Changed during the meeting**, a heading translated
+into the [notes language](0014-shared-languages.md). Show the earlier and later
+items with their own citations, owners and deadlines. Record each pair before
+filtering so a later correction cannot hide an intermediate version. Keep this
+history out of the summary input.
 
 ## Consequences
 

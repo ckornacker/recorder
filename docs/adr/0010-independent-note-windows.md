@@ -20,7 +20,7 @@ otherwise correct result.
 ## Decision
 
 Write all notes of a meeting in one language. Use the requested notes language,
-then the spoken one. If that is automatic, let the writer
+then the spoken one. If the spoken language is not selected, let the writer
 [detect it](0014-shared-languages.md) before extraction.
 
 Keep the [single-window prompt and schema](../../summary-prompt.md) for
@@ -34,8 +34,8 @@ Derive the decoder schema from the [general schema](../../notes.schema.json)
 for each window. Enumerate the visible turn IDs for claim and task
 evidence, including the overlap and listing each split turn only once.
 [Validate and ground](0006-evidence-linked-notes.md) each result against
-its window. For multiple windows, merge each section in order of its last
-cited turn. Collapse repeated wording with the same evidence only when
+its window. For multiple windows, order the merged items in each section by
+their last cited turn. Collapse repeated wording with the same evidence only when
 task owners and deadlines also agree. Distinct tasks can cite the same turn.
 
 Give the merged items local IDs. Keep `owner_quote` in the merged notes

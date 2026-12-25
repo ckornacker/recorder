@@ -2,6 +2,12 @@
 
 **Accepted**
 
+## Context
+
+At its default threshold, Silero sometimes discarded whole passages before
+[Cohere Nano](0007-nano-speech-detection.md) could recognize them. Full Cohere
+Q8 uses the same detector.
+
 ## Decision
 
 Use Silero's 0.05 threshold for full Cohere Transcribe 2 Q8, including

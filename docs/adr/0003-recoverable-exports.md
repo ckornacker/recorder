@@ -26,6 +26,6 @@ The JSON completion event carries only the export paths.
 ## Consequences
 
 A partial job can leave a usable transcript and audio. Users can
-[retry from the saved tracks](../../README.md#live-recording-on-linux) in a
+[retry from the saved tracks](../../README.md#recorded-audio) in a
 fresh destination. Retained audio consumes disk space and needs the same
 privacy protections as the original meeting.

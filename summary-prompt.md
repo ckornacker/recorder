@@ -1,6 +1,6 @@
 # Meeting notes extraction
 
-Use the following as the system instruction with [notes.schema.json](notes.schema.json) enforced by the decoder. Supply the meeting data as a separate user message.
+Use the following as the system instruction with [notes.schema.json](notes.schema.json) enforced by the decoder. Supply the meeting data as a separate user message. Recorder adds a few reminders and an example object to the first instruction in `src/notes/prompt.rs`.
 
 ## System instruction
 

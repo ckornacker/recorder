@@ -5,7 +5,7 @@ They use synthetic and public inputs, and most samples are small. Times come
 from one Linux system with a 4 GB Vulkan GPU. Use them to compare models with
 each other.
 
-## Notes
+## Notes models
 
 Four scripted meetings, two short calls and two longer excerpts, cover German
 and English. The excerpts contain corrected deadlines, a reversed decision,
@@ -30,8 +30,8 @@ writer sometimes adds.
 Longer meetings need a [final step](adr/0010-independent-note-windows.md) that
 recognizes when a later item replaces an earlier one. The sample holds 22
 items extracted from a synthetic 20-minute meeting, with two real changes.
-Each model ran three times, either writing a summary in the same pass or
-returning corrections only.
+Each model ran three times in each of two modes: writing a summary in the same
+pass, and returning corrections only.
 
 | Model | With summary | Corrections only |
 |---|---:|---:|
@@ -57,11 +57,12 @@ speaker references. These are local transcription measurements. The official
 MSU task evaluates meeting understanding.
 
 We case-folded and tokenized reference and output text, ignoring punctuation.
-WER counts substitutions, deletions and insertions divided by reference word
-count. Speaker-attributed WER (cpWER) additionally matches speaker streams
-one to one per recording, treating words with no assigned speaker as one
-anonymous stream. It ignores the order of utterances across speakers, so it
-can be lower than WER when voices overlap. Lower is better for both.
+Word error rate (WER) counts substitutions, deletions and insertions divided by
+reference word count. Speaker-attributed WER (cpWER) additionally matches
+speaker streams one to one per recording, treating words with no assigned
+speaker as one anonymous stream. It ignores the order of utterances across
+speakers, so it can be lower than WER when voices overlap. Lower is better for
+both.
 
 | Pipeline | Two short clips WER | Two short clips cpWER |
 |---|---:|---:|

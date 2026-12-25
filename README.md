@@ -1,6 +1,6 @@
 # Recorder
 
-Records Linux meetings, or processes existing audio, into a speaker transcript and meeting notes that link back to it. Speech recognition and notes run locally. Use it from the command line, the GNOME top bar or as a Rust library.
+Records Linux meetings or processes existing audio, and writes a speaker transcript and meeting notes that link back to it. Speech recognition and notes run locally. Use it from the command line, from the GNOME top bar or as a Rust library.
 
 See the example [notes](examples/summary.md) and [transcript](examples/transcript.md).
 
@@ -13,7 +13,7 @@ cargo build --release --locked
 ./target/release/recorder --profile lightweight meeting.wav
 ```
 
-This writes `transcript.md` and `summary.md` to `meeting.wav.recording/`. Existing exports are never overwritten. The first run downloads the selected models.
+This writes `transcript.md` and `summary.md` to `meeting.wav.recording/`. Existing exports are never overwritten. The first run downloads the selected models: 3.34 GB for `lightweight`, or 13.06 GB for `recommended`, the default [profile](#model-profiles).
 
 ```sh
 # Name the speakers and choose the languages and output directory
@@ -31,7 +31,7 @@ Run `recorder --help` for all options.
 
 Meetings and notes can be in Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish or Vietnamese. Recorder detects the spoken language, or you can set it with `--language`. Notes use one language per meeting and follow the spoken one. Set `--summary-language` to choose another.
 
-German and English are tested best. The [other languages](docs/adr/0014-shared-languages.md) had short checks only.
+German and English are tested most. The [other languages](docs/adr/0014-shared-languages.md) had short checks only.
 
 ## Choose exports
 
@@ -50,7 +50,7 @@ Recording needs PipeWire with a session manager such as WirePlumber, plus `pw-du
 ./target/release/recorder --record -p lightweight -o notes/standup
 ```
 
-**Press Ctrl+C once** to stop recording and start processing. Press it again to cancel. `--duration` stops automatically.
+**Press Ctrl+C once** to stop recording and start processing. Press it again to cancel. `--duration SECONDS` stops automatically.
 
 Recorder captures the microphone and **all sound on the selected output**, including other apps and notifications. Muting yourself in the call app may leave the microphone recording. Obtain permission from everyone before you record.
 
@@ -71,7 +71,7 @@ The two tracks, `mic.wav` and `system.wav`, use about 230 MB per hour. After a s
   -o notes/retry
 ```
 
-### Speakers
+### Name speakers and avoid echo
 
 The microphone counts as one person. Set their name with `--mic-name`. If several people share the microphone, use `--shared-mic` to tell them apart. Use `--speaker NUMBER=NAME` with the numbers from the transcript to name everyone else. Numbers apply to one meeting only.
 
@@ -93,13 +93,13 @@ gnome-extensions enable meeting-recorder@ckornacker.github.io
 
 Start and stop recordings from the microphone menu. The red dot appears once both devices deliver audio. Choose devices, models and exports in **Preferences…**. Changes apply to the next recording. Meetings are saved to `Recorder/` in your Documents folder by default.
 
-Locking the screen disables the extension. This stops the recording, and the CLI finishes processing in the background.
+Locking the screen disables the extension and stops the recording. The CLI finishes processing in the background.
 
 Rerun the installer after updates. To uninstall, run `gnome-extensions uninstall meeting-recorder@ckornacker.github.io` and delete `~/.local/lib/meeting-recorder`. Models and meetings remain on disk.
 
 ## Model profiles
 
-| `--profile` | Transcription | Notes | Correction review | Download |
+| `--profile` | Transcription | Notes | Correction review | Model download |
 |---|---|---|---|---:|
 | `lightweight` | Cohere Transcribe 2 Nano Q8 | Qwen3.5 4B | None | 3.34 GB |
 | `recommended` (default) | Cohere Transcribe 2 Q8 | Gemma 4 E4B IT | Qwen3.5 9B | 13.06 GB |
@@ -126,7 +126,7 @@ On Linux, Recorder prefers a discrete Vulkan GPU and falls back to the CPU if a 
 
 ## Accuracy and limits
 
-- **Review tasks, deadlines and names against the linked turns.** Recorder checks that citations exist and takes task owners from the quoted speaker, but a valid link does not guarantee a correct summary.
+- **Review tasks, deadlines and names against the linked turns.** Recorder checks that citations exist and takes task owners from the quoted speaker or a name in the quote, but a valid link does not guarantee a correct summary.
 - Turns without a clear speaker are labeled unknown. Two people talking at once on the same track can obscure each other. Each track supports up to eight speakers.
 - With `--language auto`, Cohere handles meetings that mix languages. Whisper detects one language per file.
 - [Longer meetings](docs/adr/0010-independent-note-windows.md) are split into windows and merged. Similar items can appear twice. If a window fails, the notes mark the missing time range.
@@ -134,7 +134,7 @@ On Linux, Recorder prefers a discrete Vulkan GPU and falls back to the CPU if a 
 
 ## Headless integration
 
-`--json` writes progress as JSON lines for desktop frontends. The same pipeline is available as a blocking Rust API. See [Integration](docs/integration.md).
+`--json` writes progress as JSON lines for desktop frontends. The same pipeline is available as a blocking Rust API. See the [integration guide](docs/integration.md).
 
 ## Development
 
@@ -147,7 +147,7 @@ gjs -m tests/gnome/test.js
 
 These need no models, network or audio devices. `./scripts/gnome-extension.sh pack` validates the settings schema and builds the extension archive without installing it.
 
-Two more tests are opt-in. The second needs a prepared `lightweight` cache and a recording with speech.
+Two more tests are opt-in. The first downloads a small model and a runtime. The second needs a prepared `lightweight` cache and a recording with speech.
 
 ```sh
 cargo test --lib verify_download_and_resume -- --ignored

@@ -40,7 +40,8 @@ like every other notes override.
 ## Consequences
 
 The full profile downloads about 40 GB, including 35.18 GB for notes.
-On Linux, warn once below 28 GiB of total RAM and continue.
+On Linux, warn once below 28 GiB of total RAM that the model needs about 24 GB,
+and continue.
 
 Before removing the experimental label, verify that llama.cpp opens both
 parts offline and returns schema-valid JSON without reasoning text. Then

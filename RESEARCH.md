@@ -11,21 +11,23 @@ Published word error rates in percent. Lower is better.
 
 | Model | German FLEURS | English FLEURS | English AMI | German conversations |
 |---|---:|---:|---:|---:|
-| Cohere Transcribe 2.0 | **2.45** | 2.98 | **6.52** | 8.6 |
+| Cohere Transcribe 2 | **2.45** | 2.98 | **6.52** | 8.6 |
 | Voxtral Small 24B | 2.63 | **2.85** | 13.25 | — |
 | Whisper large-v3-turbo | 3.64 | 4.05 | 7.01 | **8.3** |
-| Cohere Transcribe 2.0 Nano | 3.68 | 3.95 | 7.70 | 9.7 |
-| Whisper large-v3 | 3.77 | 3.95 | 13.63 | 11.7 |
+| Cohere Transcribe 2 Nano | 3.68 | 3.95 | 7.70 | 9.6 |
+| Whisper large-v3 | 3.77 | 3.95 | 13.63 | 11.6 |
 | Qwen3-ASR-1.7B | 3.93 | 3.06 | 8.31 | — |
-| Parakeet TDT 0.6B v3 | 5.01 | 4.84 | 9.01 | 14.0 |
+| Parakeet TDT 0.6B v3 | 5.01 | 4.84 | 9.01 | 14.2 |
 
 The first three columns come from [Cohere](https://huggingface.co/CohereLabs/cohere-transcribe-2.0#results).
-FLEURS is read speech and AMI is recorded meetings. The last column is an
+They list the turbo model as `thewhisper-large-v3-turbo`. FLEURS is read speech
+and AMI is recorded meetings. The last column is an
 [independent test](https://memozero.io/en/blog/cohere-transcribe-2-german-speech-recognition/)
 on two conversations totaling 42 minutes, too few to separate the top models.
 
-Cohere also aligns words in the same model, which speaker attribution depends
-on. Its published timing tests cover English, French and Dutch, but not German.
+Cohere also aligns words in the same model. Speaker attribution depends on this
+word timing. The published timing tests cover English, French and Dutch, but not
+German.
 
 Other candidates:
 
@@ -43,7 +45,7 @@ In an [independent comparison](https://memozero.io/en/blog/speaker-diarization-m
 [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization)
 assigned 3.8% of words to the wrong speaker, against 15.4% for pyannote
 Community-1. Much of the test audio was constructed. On two AMI meetings
-Nemotron missed more speech.
+Nemotron missed 30.3% of the speaking time, against 14.8% for pyannote 3.1.
 
 [pyannote Community-1](https://huggingface.co/pyannote/speaker-diarization-community-1)
 remains an option for more than eight speakers. Its download requires a Hugging

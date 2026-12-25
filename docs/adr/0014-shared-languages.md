@@ -4,13 +4,13 @@
 
 ## Context
 
-Recorder began with German and English. A language is only useful if speech
-recognition, notes and task owners all work in it. Cohere Transcribe 2 has the
-shortest list, with 14 languages. Whisper covers all of them. Qwen3.5 and
-Gemma 4 advertise broader support without listing every language.
+A language is only useful if speech recognition, notes and task owners all work
+in it. Cohere Transcribe 2 has the shortest list, with 14 languages. Whisper
+covers all of them. Qwen3.5 and Gemma 4 advertise broader support without
+listing every language.
 
-Some rules relied on German and English. A commitment needed "I" or "ich",
-but Italian and Polish use "i" for other words, and many languages drop the
+Rules for German and English do not carry over. There, a commitment needs "I" or
+"ich". Italian and Polish use "i" for other words, and many languages drop the
 pronoun. Chinese and Japanese put no spaces between words.
 
 ## Decision
@@ -22,15 +22,16 @@ If the spoken language is not selected, ask the writer to label up to 20 turns
 and use the language with the most text. Take neighboring turns in pairs, so
 that both sides of a conversation count. The spoken language decides how to
 recognize task owners, even if the notes use another one. Notes follow it by
-default. When the extraction chose the language itself, Gemma labeled notes as
-Arabic but wrote them in English.
+default. If detection fails, warn and write automatic notes in English. When the
+extraction chose the language itself, Gemma labeled notes as Arabic but wrote
+them in English.
 
 In German and English, an owner needs "I" or "ich" in the quote, or their name
 if the quote does not say "we" or "wir". Other languages often omit the pronoun.
 There, the model's owner must speak the quote or be named in it, and the writer
-labels the quote as first, second or third person. A speaker needs the first
-person. A named participant is only the recipient if it is the first person.
-Leave the task unassigned if neither fits.
+labels the quote as first, second or third person, or unclear. A speaker needs
+the first person. A named participant is only the recipient if it is the first
+person. Leave the task unassigned if neither fits.
 
 Each question goes out in [one request](../../summary-prompt.md) with a letter
 per statement, and the answers come back under a key such as `persons`. These
@@ -59,8 +60,8 @@ only two turns.
 In a second scripted meeting, one participant sends documents to Lea and says
 that Lea will call a customer. Neither model credited a wrong person in any
 language. In the 12 languages that need confirmation, the sender kept the task
-in 10 with Gemma and 11 with Qwen. Lea got her call in 6 and 10 of all 14. The
-other tasks were missed or stayed unassigned.
+in 10 with Gemma and 11 with Qwen. Lea got the call in 6 of all 14 languages
+with Gemma and 10 with Qwen. The other tasks were missed or stayed unassigned.
 
 Asked directly about 160 statements in 12 languages, Gemma judged 156 correctly
 and Qwen 158. Neither mistook another person's task for a commitment. Some of

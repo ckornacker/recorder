@@ -25,4 +25,4 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-Default tests need no models, network or audio devices. See [Development](README.md#development) for opt-in integration tests.
+Default tests need no models, network or audio devices. See [Development](README.md#development) for the GNOME checks and opt-in integration tests.

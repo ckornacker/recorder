@@ -1,9 +1,12 @@
-# Integration
+# Integrate Recorder into a frontend or Rust program
 
 ## Command line
 
-Start one process per job with `--json` and read stdout line by line. Events
-carry paths, status and progress but no transcript text.
+Start one process per job with `--json` and read stdout line by line. Each line
+is a JSON object whose `event` field names the event, such as
+`{"event":"diarizing"}`. Events carry paths, status and progress. Only an `error`
+message can contain meeting text, because it can include the output of a failed
+tool.
 
 ```sh
 recorder --json --offline -p lightweight -o out meeting.wav
@@ -11,9 +14,10 @@ recorder --json --record --stop-on-eof -o out
 ```
 
 With `--stop-on-eof`, keep stdin open while recording. Closing it stops the
-recording and starts processing, even if the frontend crashes. SIGINT and
-SIGTERM do the same. A second signal, or any signal outside a recording,
-cancels the job.
+recording and starts processing, even if the frontend crashes. SIGINT, SIGTERM
+and SIGHUP do the same. A second signal, or any signal outside a recording,
+cancels the job. Stopping before the `recording` event usually ends in `error`,
+because both devices must deliver audio first.
 
 | Event | Fields | Meaning |
 |---|---|---|
@@ -37,12 +41,13 @@ cancels the job.
 Exit codes are 0 for success, 1 for a processing error, 2 for invalid arguments
 and 130 for cancellation. Argument errors and help are plain text.
 
-Two queries print a single event without starting a job.
+Two queries print a single event, `capabilities` or `devices`, without starting
+a job.
 
-- `--capabilities --json` lists profiles, their models and download sizes, and
-  all model and language choices with display names. Offer `auto` in addition to
-  the listed languages. It detects the spoken language, and makes the notes
-  follow it. `capture_backend` is `null` if the build cannot record.
+- `--capabilities --json` lists profiles, their models and model download sizes,
+  and all model and language choices with display names. Offer `auto` in addition
+  to the listed languages. For speech it detects the language, and for notes it
+  follows the spoken one. `capture_backend` is `null` if the build cannot record.
 - `--list-devices --json` lists PipeWire devices with their `kind` (`mic` or
   `sink`), `serial`, `name` and `description`.
 

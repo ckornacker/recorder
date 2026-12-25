@@ -30,6 +30,7 @@ fn grounds_ownership_in_a_unique_acceptance_and_rejects_invented_dates() {
     };
     let turns = [a, b];
     let mut notes = Notes {
+        language: Language::De,
         actions: vec![Action {
             task: "Einladungen verschicken".into(),
             owner_quote: Some("Ich werde die Einladungen morgen verschicken".into()),
@@ -39,32 +40,56 @@ fn grounds_ownership_in_a_unique_acceptance_and_rejects_invented_dates() {
         }],
         ..Notes::default()
     };
-    let job = Meeting::default();
-    notes.ground_actions(&turns, &job);
+    let job = english();
+    notes.ground_actions(&turns, &job, Language::De);
     assert_eq!(notes.actions[0].owner_speaker_id.as_deref(), Some("s2"));
     assert!(notes.actions[0].due_phrase.is_none());
     notes.actions[0].owner_quote = Some(turns[0].text.clone());
-    notes.ground_actions(&turns, &job);
+    notes.ground_actions(&turns, &job, Language::De);
     assert!(notes.actions[0].owner_speaker_id.is_none());
     notes.actions[0].owner_quote = Some("I will send the invitations".into());
-    notes.ground_actions(&turns, &job);
+    notes.ground_actions(&turns, &job, Language::De);
     assert!(notes.actions[0].owner_speaker_id.is_none());
 }
 
 #[test]
-fn owners_need_a_pronoun_or_an_assignment_by_name() {
+fn owners_need_a_pronoun_or_confirmation() {
+    use Language::{Auto, De, El, En, It, Ja, Pl, Zh};
     let job = Meeting {
         names: [(2, "Lea".into())].into(),
         ..Meeting::default()
     };
-    for (text, owner, expected) in [
-        ("I will send Lea the draft.", "s2", Some("s1")),
-        ("Lea will send the draft.", "s2", Some("s2")),
-        ("Lea will send the draft.", "s1", None),
-        ("We'll send Lea the draft.", "s2", None),
-        ("Wir schicken Lea die Unterlagen.", "s2", None),
-        ("Can Lea send the draft?", "s2", None),
-        ("Agreed.", "s1", None),
+    let accepts = "Sì, mando gli inviti entro domani.";
+    for (language, text, owner, expected) in [
+        (It, accepts, "s1", "speaker s1"),
+        // The model contradicts the transcript.
+        (It, accepts, "s2", "none"),
+        // "i" is an article here, not a pronoun.
+        (It, "Marco manda i documenti.", "s1", "speaker s1"),
+        (It, "Lea manda i documenti.", "s2", "named s2"),
+        (It, "Lea manda i documenti.", "s1", "speaker s1"),
+        // Mentioning a recipient does not disqualify the speaker.
+        (It, "Mando i documenti a Lea.", "s1", "speaker s1"),
+        (It, "Mando i documenti a Lea.", "s2", "named s2"),
+        (Pl, "Wyślę.", "s1", "speaker s1"),
+        (Pl, "Wyślę?", "s1", "none"),
+        (Auto, accepts, "s1", "speaker s1"),
+        (Zh, "好的，我明天发送邀请。", "s1", "speaker s1"),
+        (Zh, "你能发送邀请吗？", "s1", "none"),
+        (Ja, "はい、送ります。", "s1", "speaker s1"),
+        (El, "Μπορείς να στείλεις τις προσκλήσεις;", "s1", "none"),
+        // German and English state the subject, so its absence is a warning.
+        (En, "We will send the invitations.", "s1", "none"),
+        (En, "Agreed.", "s1", "none"),
+        (En, "Lea will send the draft.", "s2", "certain s2"),
+        (En, "We'll send Lea the draft.", "s2", "none"),
+        (De, "Wir schicken Lea die Unterlagen.", "s2", "none"),
+        (
+            De,
+            "Dann schicke ich Lea die Unterlagen.",
+            "s2",
+            "certain s1",
+        ),
     ] {
         let cited = Turn {
             text: text.into(),
@@ -77,34 +102,93 @@ fn owners_need_a_pronoun_or_an_assignment_by_name() {
             due_phrase: None,
             evidence: vec!["t001".into()],
         };
-        let resolved = action.resolve_owner(&[&cited], &job);
-        assert_eq!(resolved.as_deref(), expected, "{text} ({owner})");
+        let resolved = match action.resolve_owner(&[&cited], &job, language) {
+            None => "none".into(),
+            Some(Owner::Certain(id)) => format!("certain {id}"),
+            Some(Owner::Speaker(id)) => format!("speaker {id}"),
+            Some(Owner::Named(id)) => format!("named {id}"),
+        };
+        assert_eq!(resolved, expected, "{text} ({owner})");
     }
 }
 
 #[test]
-fn deadlines_must_not_lose_a_part_that_changes_the_date() {
-    for (text, deadline, found) in [
-        ("I will send it by Friday.", "by Friday", true),
-        ("I will send it the Friday after next.", "Friday", false),
-        ("Not before Monday, I think.", "Monday", false),
-        ("Ich schicke es übernächsten Freitag.", "Freitag", false),
-        ("Das mache ich nach Montag.", "Montag", false),
-        ("Das mache ich bis Montag.", "bis Montag", true),
-        // One unchanged mention is enough.
-        ("Not before Monday. Then Monday it is.", "Monday", true),
-        ("text", "", false),
+fn unconfirmed_owners_depend_on_who_the_quote_is_about() {
+    let quotes = [
+        "Mando gli inviti.",
+        "Marco prepara tutto.",
+        "Mando i documenti a Lea.",
+        "Lea chiama il cliente.",
+    ];
+    let turns = [
+        Turn {
+            text: quotes.join(" "),
+            ..turn()
+        },
+        Turn {
+            id: "t002".into(),
+            speaker: Some(2),
+            ..turn()
+        },
+    ];
+    let job = Meeting {
+        language: Language::It,
+        names: [(2, "Lea".into())].into(),
+        ..Meeting::default()
+    };
+    let actions = [0, 1, 2, 3].map(|i| {
+        let owner = if i < 2 { "s1" } else { "s2" };
+        json!({"task":quotes[i],"owner_quote":quotes[i],"owner_speaker_id":owner,
+            "due_phrase":null,"evidence":["t001"]})
+    });
+    // The keys tie the answers to the quotes in any order.
+    let complete = json!({"persons": {"d": "third_person", "c": "first_person",
+        "b": "third_person", "a": "first_person"}});
+    let partial = json!({"persons": {"a": "first_person"}});
+    let confirmed = [Some("s1"), None, None, Some("s2")];
+    for (replies, owners, warnings) in [
+        (vec![&complete], confirmed, &[][..]),
+        (vec![&partial, &complete], confirmed, &["Retrying notes"]),
+        (
+            vec![&partial, &partial],
+            [None; 4],
+            &["Retrying notes", "Could not confirm task owners"],
+        ),
     ] {
-        assert_eq!(
-            contains_deadline(text, deadline),
-            found,
-            "{text} / {deadline}"
-        );
+        let warned = RefCell::new(vec![]);
+        let mut calls = 0;
+        let notes = recorder(|event| {
+            if let Event::Warning { message } = event {
+                warned.borrow_mut().push(message);
+            }
+        })
+        .summarize_with(&job, &turns, |request| {
+            let out = match request.pass {
+                Pass::Extraction => json!({"language":"it","executive_summary":[],
+                    "decisions_and_outcomes":[],"actions":actions,"open_questions":[]}),
+                Pass::Owners => {
+                    assert_eq!(request.data["statements"]["c"], quotes[2]);
+                    calls += 1;
+                    replies[calls - 1].clone()
+                }
+                pass => panic!("unexpected {pass:?} pass"),
+            };
+            Ok(serde_json::to_vec(&out)?)
+        })
+        .unwrap();
+        assert_eq!(calls, replies.len());
+        let resolved = notes.actions.iter().map(|a| a.owner_speaker_id.as_deref());
+        assert!(resolved.eq(owners));
+        let warned = warned.take();
+        assert_eq!(warned.len(), warnings.len(), "{warned:?}");
+        for (message, start) in warned.iter().zip(warnings) {
+            assert!(message.starts_with(start), "{message}");
+        }
     }
 }
 
 #[test]
-fn rejects_nonexistent_evidence_and_speakers() {
+fn rejects_wrong_languages_and_nonexistent_evidence_or_speakers() {
     let mut item = Notes {
         language: Language::En,
         actions: vec![Action {
@@ -116,9 +200,12 @@ fn rejects_nonexistent_evidence_and_speakers() {
         }],
         ..Notes::default()
     };
-    let speakers = speaker_names(&Meeting::default(), &[turn()], Language::En);
+    let speakers = speaker_names(&english(), &[turn()], Language::En);
     let valid = |item: &Notes| item.validate(&[turn()], &speakers, Language::En).is_ok();
     assert!(valid(&item));
+    item.language = Language::De;
+    assert!(!valid(&item));
+    item.language = Language::En;
     item.actions[0].owner_speaker_id = Some("s2".into());
     assert!(!valid(&item));
     item.actions[0].owner_speaker_id = None;
@@ -145,6 +232,13 @@ pub(super) fn meeting() -> Vec<Turn> {
         .collect()
 }
 
+fn english() -> Meeting {
+    Meeting {
+        language: Language::En,
+        ..Meeting::default()
+    }
+}
+
 fn recorder(on_event: impl Fn(Event)) -> Recorder<impl Fn(Event)> {
     Recorder::new(Settings::new("cache"), Cancellation::default(), on_event)
 }
@@ -156,28 +250,192 @@ fn window_notes(id: &str) -> Value {
 }
 
 #[test]
-fn language_uses_the_whole_transcript_unless_selected() {
-    let mut job = Meeting::default();
-    let de = Turn {
-        text: "Wir prüfen die nächsten Schritte und den Termin für morgen.".into(),
+fn notes_language_follows_the_spoken_one_unless_selected() {
+    use Language::{Auto, De, En};
+    for (selected, spoken, expected) in [(Auto, De, De), (Auto, Auto, Auto), (En, De, En)] {
+        let job = Meeting {
+            summary_language: selected,
+            ..Meeting::default()
+        };
+        assert_eq!(notes_language(&job, spoken), expected);
+    }
+}
+
+#[test]
+fn spoken_language_decides_owners_even_if_the_notes_use_another() {
+    let turns = [Turn {
+        text: "Ich schicke die Einladungen.".into(),
         ..turn()
+    }];
+    let job = Meeting {
+        summary_language: Language::En,
+        ..Meeting::default()
     };
-    let en = Turn {
-        text: "We have the plan.".into(),
-        ..turn()
-    };
-    assert_eq!(language_for(&job, std::slice::from_ref(&de)), Language::De);
-    assert_eq!(language_for(&job, std::slice::from_ref(&en)), Language::En);
-    assert_eq!(language_for(&job, &[en.clone(), de.clone()]), Language::De);
-    assert_eq!(
-        language_for(&job, &[de, en.clone(), en.clone(), en]),
-        Language::En
-    );
-    assert_eq!(language_for(&job, &[]), Language::En);
-    job.language = Language::En;
-    assert_eq!(language_for(&job, &[turn()]), Language::En);
-    job.summary_language = Language::De;
-    assert_eq!(language_for(&job, &[]), Language::De);
+    // Without a detected language, the pronoun is no proof of ownership.
+    for (answers, expected) in [
+        (json!({"languages":{"a":"de"}}), Some("s1")),
+        (json!({"languages":{"a":"it"}}), None),
+        (json!({}), None),
+    ] {
+        let notes = recorder(|_| {})
+            .summarize_with(&job, &turns, |request| {
+                let out = match request.pass {
+                    Pass::Language => answers.clone(),
+                    Pass::Extraction => {
+                        assert_eq!(request.data["requested_language"], "en");
+                        // The model names someone who did not speak here.
+                        json!({"language":"en","executive_summary":[],
+                            "decisions_and_outcomes":[],"open_questions":[],
+                            "actions":[{"task":"Send invitations",
+                                "owner_quote":"Ich schicke die Einladungen",
+                                "owner_speaker_id":"s2","due_phrase":null,
+                                "evidence":["t001"]}]})
+                    }
+                    pass => panic!("unexpected {pass:?} pass"),
+                };
+                Ok(serde_json::to_vec(&out)?)
+            })
+            .unwrap();
+        assert_eq!(notes.language, Language::En);
+        assert_eq!(notes.actions[0].owner_speaker_id.as_deref(), expected);
+    }
+}
+
+/// Answer a language request from the statements it contains.
+fn languages(request: &Request, language_of: impl Fn(&str) -> &'static str) -> Value {
+    let statements = request.data["statements"].as_object().unwrap();
+    let answers: Map<_, _> = statements
+        .iter()
+        .map(|(letter, text)| (letter.clone(), language_of(text.as_str().unwrap()).into()))
+        .collect();
+    json!({"languages": answers})
+}
+
+#[test]
+fn automatic_language_is_the_one_with_the_most_text() {
+    let mut turns = meeting();
+    for turn in &mut turns[..9] {
+        turn.text = "Hello everyone!".into();
+    }
+    let mut passes = vec![];
+    let notes = recorder(|_| {})
+        .summarize_with(&Meeting::default(), &turns, |request| {
+            passes.push(request.pass);
+            let out = match request.pass {
+                Pass::Language => {
+                    let sample = request.data["statements"].as_object().unwrap();
+                    assert_eq!(sample.len(), 16);
+                    assert_eq!(sample["p"].as_str().unwrap().len(), SAMPLE_BYTES);
+                    let answers = &request.schema["properties"]["languages"]["properties"];
+                    assert_eq!(answers["p"]["enum"].as_array().unwrap().len(), 14);
+                    languages(&request, |text| {
+                        if text.starts_with("Hello") {
+                            "en"
+                        } else {
+                            "it"
+                        }
+                    })
+                }
+                Pass::Extraction => {
+                    assert_eq!(request.data["requested_language"], "it");
+                    assert_eq!(request.data["speakers"]["s1"], "Interlocutore 1");
+                    let id = request.data["turns"][0]["id"].as_str().unwrap();
+                    let mut out = window_notes(id);
+                    out["language"] = json!("it");
+                    out
+                }
+                Pass::Corrections => json!({"corrections":[]}),
+                _ => json!({"executive_summary":[]}),
+            };
+            Ok(serde_json::to_vec(&out)?)
+        })
+        .unwrap();
+    assert_eq!(notes.language, Language::It);
+    assert_eq!(passes[..2], [Pass::Language, Pass::Extraction]);
+    assert_eq!(passes.iter().filter(|&&p| p == Pass::Language).count(), 1);
+}
+
+#[test]
+fn sampling_hears_both_sides_of_a_conversation() {
+    let german = "Ich werde die Einladungen verschicken und den Termin bestätigen.";
+    for (count, german_first) in [
+        (21, true),
+        (22, false),
+        (40, true),
+        (40, false),
+        (101, false),
+    ] {
+        let turns: Vec<_> = (0..count)
+            .map(|i| Turn {
+                id: format!("t{:03}", i + 1),
+                text: if (i % 2 == 0) == german_first {
+                    german
+                } else {
+                    "Yes, thanks."
+                }
+                .into(),
+                ..turn()
+            })
+            .collect();
+        let notes = recorder(|_| {})
+            .summarize_with(&Meeting::default(), &turns, |request| {
+                let out = match request.pass {
+                    Pass::Language => {
+                        let sample = &request.data["statements"];
+                        assert_eq!(sample.as_object().unwrap().len(), SAMPLE_TURNS);
+                        languages(&request, |text| if text == german { "de" } else { "en" })
+                    }
+                    Pass::Extraction => json!({"language":"de","executive_summary":[],
+                        "decisions_and_outcomes":[],"actions":[],"open_questions":[]}),
+                    pass => panic!("unexpected {pass:?} pass"),
+                };
+                Ok(serde_json::to_vec(&out)?)
+            })
+            .unwrap();
+        assert_eq!(notes.language, Language::De, "{count} turns");
+    }
+}
+
+#[test]
+fn undetected_language_only_changes_automatic_notes() {
+    for (selected, expected, fallback) in [
+        (Language::Auto, Language::En, true),
+        (Language::Fr, Language::Fr, false),
+    ] {
+        let warnings = RefCell::new(vec![]);
+        let job = Meeting {
+            summary_language: selected,
+            ..Meeting::default()
+        };
+        let notes = recorder(|event| {
+            if let Event::Warning { message } = event {
+                warnings.borrow_mut().push(message);
+            }
+        })
+        .summarize_with(&job, &[turn()], |request| {
+            let out = match request.pass {
+                Pass::Language => json!({}),
+                _ => {
+                    let mut out = window_notes("t001");
+                    out["language"] = request.data["requested_language"].clone();
+                    out
+                }
+            };
+            Ok(serde_json::to_vec(&out)?)
+        })
+        .unwrap();
+        assert_eq!(notes.language, expected);
+        let warnings = warnings.take().join("\n");
+        assert!(warnings.contains("Could not detect the spoken language"));
+        assert_eq!(warnings.contains("English"), fallback);
+        assert!(!warnings.contains("Ja."));
+    }
+}
+
+#[test]
+fn statement_letters_stay_unique_beyond_the_alphabet() {
+    let keys: Vec<_> = [0, 25, 26, 51, 52, 701, 702].map(letter_key).into();
+    assert_eq!(keys, ["a", "z", "aa", "az", "ba", "zz", "aaa"]);
 }
 
 #[test]
@@ -186,7 +444,10 @@ fn one_window_has_one_pass_and_keeps_its_summary() {
     let notes =
         recorder(|event| assert!(matches!(event, Event::Summarizing { part: 1, total: 1 })))
             .summarize_with(
-                &Meeting::default(),
+                &Meeting {
+                    language: Language::De,
+                    ..Meeting::default()
+                },
                 &[turn()],
                 |Request {
                      model,
@@ -223,7 +484,7 @@ fn a_named_owner_can_be_silent_in_the_window_that_assigns_the_task() {
         turns[11].text = format!("{quote} tomorrow. {}", "x".repeat(1060));
         let job = Meeting {
             names: [(speaker, label.into())].into(),
-            ..Meeting::default()
+            ..english()
         };
         let r = recorder(|e| assert!(!matches!(e, Event::Warning { .. }), "{e:?}"));
         let mut window = 0;
@@ -274,18 +535,14 @@ fn windows_without_items_keep_their_summary_points() {
         r.settings.summary_model = selected;
         let mut ids = vec![];
         let notes = r
-            .summarize_with(
-                &Meeting::default(),
-                &meeting(),
-                |Request { pass, data, .. }| {
-                    assert_eq!(pass, Pass::Extraction);
-                    let id = data["turns"].as_array().unwrap().last().unwrap()["id"].clone();
-                    let mut out = window_notes(id.as_str().unwrap());
-                    out["decisions_and_outcomes"] = json!([]);
-                    ids.push(id);
-                    Ok(serde_json::to_vec(&out)?)
-                },
-            )
+            .summarize_with(&english(), &meeting(), |Request { pass, data, .. }| {
+                assert_eq!(pass, Pass::Extraction);
+                let id = data["turns"].as_array().unwrap().last().unwrap()["id"].clone();
+                let mut out = window_notes(id.as_str().unwrap());
+                out["decisions_and_outcomes"] = json!([]);
+                ids.push(id);
+                Ok(serde_json::to_vec(&out)?)
+            })
             .unwrap();
         assert_eq!(ids.len(), 3);
         assert_eq!(
@@ -317,7 +574,7 @@ fn schemas_cover_visible_turns_once() {
         let mut windows = 0;
         let mut last_ids = vec![];
         r.summarize_with(
-            &Meeting::default(),
+            &english(),
             &turns,
             |Request {
                  pass,
@@ -367,7 +624,7 @@ fn one_model_writes_and_corrects_in_a_combined_pass() {
         r.settings.profile = profile;
         r.settings.summary_model = selected;
         let mut passes = vec![];
-        r.summarize_with(&Meeting::default(), &meeting()[..10], |request| {
+        r.summarize_with(&english(), &meeting()[..10], |request| {
             assert_eq!(request.model, writer);
             assert!(!request.retry);
             passes.push(request.pass);
@@ -396,7 +653,7 @@ fn high_accuracy_uses_qwen4_for_separate_review_and_summary() {
     let mut passes = vec![];
     let notes = r
         .summarize_with(
-            &Meeting::default(),
+            &english(),
             &meeting()[..10],
             |Request {
                  model,
@@ -417,7 +674,7 @@ fn high_accuracy_uses_qwen4_for_separate_review_and_summary() {
                         assert!(!data.to_string().contains("t001"));
                         json!({"executive_summary":[{"text":"Latest","evidence":["t007"]}]})
                     }
-                    Pass::Combined => panic!("unexpected combined pass"),
+                    _ => panic!("unexpected {pass:?} pass"),
                 };
                 Ok(serde_json::to_vec(&out)?)
             },
@@ -447,7 +704,7 @@ fn recommended_reviews_once_then_summarizes_only_remaining_evidence() {
     let mut reviews = 0;
     let mut summaries = 0;
     let notes = r
-        .summarize_with(&Meeting::default(), &meeting()[..10], |request| {
+        .summarize_with(&english(), &meeting()[..10], |request| {
             let input = prompt(&request);
             let Request {
                 model,
@@ -488,7 +745,7 @@ fn recommended_reviews_once_then_summarizes_only_remaining_evidence() {
                     let id = if retry { "t007" } else { "t001" };
                     json!({"executive_summary":[{"text":"Latest", "evidence":[id]}]})
                 }
-                Pass::Combined => panic!("unexpected combined pass"),
+                _ => panic!("unexpected {pass:?} pass"),
             };
             Ok(serde_json::to_vec(&output)?)
         })
@@ -502,7 +759,7 @@ fn recommended_reviews_once_then_summarizes_only_remaining_evidence() {
 
 #[test]
 fn both_passes_keep_every_window_item_visible_through_correction_chains() {
-    let job = Meeting::default();
+    let job = english();
     let turns = meeting();
     for profile in [Profile::Recommended, Profile::Lightweight] {
         let mut r = recorder(|_| {});
@@ -532,6 +789,7 @@ fn both_passes_keep_every_window_item_visible_through_correction_chains() {
                         assert_eq!(evidence["items"], json!({"type":"string","enum":expected}));
                     }
                     let output = match pass {
+                        Pass::Language | Pass::Owners => panic!("unexpected {pass:?} pass"),
                         Pass::Extraction => {
                             let id = ids.next().unwrap();
                             let mut out = window_notes(id);
@@ -599,7 +857,7 @@ fn invalid_or_failed_review_keeps_all_items_and_runs_the_writer() {
             }
         });
         let mut reviews = 0;
-        let notes = r.summarize_with(&Meeting::default(), &meeting()[..10], |Request { pass, data, retry, .. }| {
+        let notes = r.summarize_with(&english(), &meeting()[..10], |Request { pass, data, retry, .. }| {
             let out = match pass {
                 Pass::Extraction => window_notes(data["turns"][0]["id"].as_str().unwrap()),
                 Pass::Corrections => {
@@ -622,7 +880,7 @@ fn invalid_or_failed_review_keeps_all_items_and_runs_the_writer() {
                     assert_eq!(data["decisions_and_outcomes"].as_object().unwrap().len(), 2);
                     json!({"executive_summary":[{"text":"Both","evidence":["t001","t007"]}]})
                 }
-                Pass::Combined => panic!("unexpected combined pass"),
+                _ => panic!("unexpected {pass:?} pass"),
             };
             Ok(serde_json::to_vec(&out)?)
         }).unwrap();
@@ -644,7 +902,7 @@ fn invalid_or_failed_review_keeps_all_items_and_runs_the_writer() {
 fn cancellation_during_review_aborts_before_summary() {
     let r = recorder(|e| assert!(!matches!(e, Event::Warning { .. })));
     let result = r.summarize_with(
-        &Meeting::default(),
+        &english(),
         &meeting()[..10],
         |Request { pass, data, .. }| match pass {
             Pass::Extraction => Ok(serde_json::to_vec(&window_notes(
@@ -674,7 +932,7 @@ fn independent_windows_keep_valid_neighbors_and_fall_back_after_bad_consolidatio
     let mut r = recorder(|e| events.borrow_mut().push(e));
     r.settings.profile = Profile::Lightweight;
     let notes = r
-        .summarize_with(&Meeting::default(), &turns, |request| {
+        .summarize_with(&english(), &turns, |request| {
             calls += 1;
             let data = request.data;
             assert_eq!(data["requested_language"], "en");
@@ -789,16 +1047,12 @@ fn oversized_merged_input_keeps_all_items_without_an_oversized_call() {
             warned.set(message.contains("budget"));
         }
     })
-    .summarize_with(
-        &Meeting::default(),
-        &meeting(),
-        |Request { data, .. }| {
-            calls += 1;
-            let mut out = window_notes(data["turns"][0]["id"].as_str().unwrap());
-            out["decisions_and_outcomes"][0]["text"] = json!("<".repeat(750));
-            Ok(serde_json::to_vec(&out)?)
-        },
-    )
+    .summarize_with(&english(), &meeting(), |Request { data, .. }| {
+        calls += 1;
+        let mut out = window_notes(data["turns"][0]["id"].as_str().unwrap());
+        out["decisions_and_outcomes"][0]["text"] = json!("<".repeat(750));
+        Ok(serde_json::to_vec(&out)?)
+    })
     .unwrap();
     assert_eq!(calls, 3);
     assert!(warned.get());
@@ -811,30 +1065,22 @@ fn oversized_merged_input_keeps_all_items_without_an_oversized_call() {
 fn all_invalid_windows_fail_and_process_errors_and_cancellation_propagate() {
     let r = recorder(|_| {});
     let mut calls = 0;
-    let result = r.summarize_with(&Meeting::default(), &meeting(), |_| {
+    let result = r.summarize_with(&english(), &meeting(), |_| {
         calls += 1;
         Ok(vec![])
     });
     assert!(result.is_err());
     assert_eq!(calls, 6);
-    let result = r.summarize_with(
-        &Meeting::default(),
-        &meeting(),
-        |Request { retry, .. }| {
-            assert!(!retry);
-            anyhow::bail!("process failed")
-        },
-    );
+    let result = r.summarize_with(&english(), &meeting(), |Request { retry, .. }| {
+        assert!(!retry);
+        anyhow::bail!("process failed")
+    });
     assert_eq!(result.unwrap_err().to_string(), "process failed");
-    let result = r.summarize_with(
-        &Meeting::default(),
-        &meeting(),
-        |Request { retry, .. }| {
-            assert!(!retry);
-            r.cancel.cancel();
-            Ok(vec![])
-        },
-    );
+    let result = r.summarize_with(&english(), &meeting(), |Request { retry, .. }| {
+        assert!(!retry);
+        r.cancel.cancel();
+        Ok(vec![])
+    });
     assert_eq!(result.unwrap_err().to_string(), "cancelled");
 }
 
@@ -843,7 +1089,7 @@ fn overlap_deduplicates_by_content_and_only_later_same_kind_items_can_replace() 
     let mut calls = 0;
     let mut r = recorder(|_| {});
     r.settings.profile = Profile::Lightweight;
-    let job = Meeting::default();
+    let job = english();
     let notes = r
         .summarize_with(&job, &meeting()[..10], |Request { data, retry, .. }| {
             assert!(!retry);
@@ -932,7 +1178,7 @@ fn examples_match_what_recorder_writes() {
     let transcript = include_str!("../../examples/transcript.md");
     let job = Meeting {
         names: [(1, "Lea".into())].into(),
-        ..Meeting::default()
+        ..english()
     };
     let turns: Vec<_> = transcript
         .split("\n<a id=\"")
@@ -953,7 +1199,7 @@ fn examples_match_what_recorder_writes() {
         .collect();
     let mut notes: Notes = serde_json::from_str(include_str!("../../examples/notes.json")).unwrap();
     let actions = json!(notes.actions);
-    notes.ground_actions(&turns, &job);
+    notes.ground_actions(&turns, &job, Language::En);
     assert_eq!(json!(notes.actions), actions);
     notes
         .validate(

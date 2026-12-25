@@ -40,8 +40,9 @@ and 130 for cancellation. Argument errors and help are plain text.
 Two queries print a single event without starting a job.
 
 - `--capabilities --json` lists profiles, their models and download sizes, and
-  all model choices with display names. `capture_backend` is `null` if the
-  build cannot record.
+  all model and language choices with display names. Offer `auto` in addition to
+  the listed languages. It detects the spoken language, and makes the notes
+  follow it. `capture_backend` is `null` if the build cannot record.
 - `--list-devices --json` lists PipeWire devices with their `kind` (`mic` or
   `sink`), `serial`, `name` and `description`.
 

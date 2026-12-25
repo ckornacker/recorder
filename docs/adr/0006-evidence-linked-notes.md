@@ -15,10 +15,10 @@ require structured claims with evidence IDs. [Rust validation](../../src/notes.r
 checks the output language, citations and speaker references.
 
 A first-person commitment needs a quote matching a single cited turn with a
-known speaker and no flagged overlap. Someone named in a quote with "we" or
-"wir" is a recipient. Leave uncertain owners unassigned. Remove due phrases that
-are absent from the cited turns or cut short, such as "Friday" from "the Friday
-after next". The [Markdown renderer](../../src/markdown.rs)
+known speaker and no flagged overlap. [How to recognize one](0014-shared-languages.md)
+depends on the language. Leave uncertain owners unassigned. Remove due phrases
+that are absent from the cited turns or cut short, such as "Friday" from "the
+Friday after next". The [Markdown renderer](../../src/markdown.rs)
 builds the evidence links. The front matter of the notes gives the relative
 path to the transcript, including the meeting folder, so that a summary read
 elsewhere still identifies its meeting. Use plain timestamps and omit the

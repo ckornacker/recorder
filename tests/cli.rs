@@ -25,7 +25,7 @@ fn events(out: &Output) -> Vec<Value> {
 #[test]
 fn capabilities_describe_cli_choices_without_preparing_models() {
     use clap::ValueEnum;
-    use recorder::{AsrModel, Profile, SummaryModel};
+    use recorder::{AsrModel, Language, Profile, SummaryModel};
     let tmp = tempfile::tempdir().unwrap();
     let cache = tmp.path().join("cache");
     let out = cli(&cache)
@@ -52,6 +52,12 @@ fn capabilities_describe_cli_choices_without_preparing_models() {
     check_choices::<Profile>(&info["profiles"]);
     check_choices::<AsrModel>(&info["asr_models"]);
     check_choices::<SummaryModel>(&info["summary_models"]);
+    let languages = info["languages"].as_object().unwrap();
+    assert_eq!(languages.len(), Language::value_variants().len() - 1);
+    for code in languages.keys() {
+        assert!(Language::from_str(code, false).is_ok());
+    }
+    assert_eq!(languages["pt"], "Portuguese");
     assert_eq!(
         info["summary_models"]["qwen4-35b-a3b"],
         "Qwen4 35B-A3B · Q4_K_M"

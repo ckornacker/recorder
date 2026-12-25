@@ -88,7 +88,7 @@ struct Args {
     /// Input language. In auto mode Whisper detects one language per file
     #[arg(long, value_enum, default_value_t)]
     language: Language,
-    /// Notes language (auto follows the meeting)
+    /// Notes language. In auto mode it follows --language, or the model chooses
     #[arg(long, value_enum, default_value_t)]
     summary_language: Language,
     /// Give a speaker a display name. Use 1 to 8, or 1 to 16 with --shared-mic (repeatable)

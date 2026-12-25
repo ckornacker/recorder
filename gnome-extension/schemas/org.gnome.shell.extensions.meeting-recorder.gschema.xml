@@ -46,8 +46,20 @@
     <key name="language" type="s">
       <choices>
         <choice value="auto"/>
-        <choice value="en"/>
+        <choice value="ar"/>
         <choice value="de"/>
+        <choice value="el"/>
+        <choice value="en"/>
+        <choice value="es"/>
+        <choice value="fr"/>
+        <choice value="it"/>
+        <choice value="ja"/>
+        <choice value="ko"/>
+        <choice value="nl"/>
+        <choice value="pl"/>
+        <choice value="pt"/>
+        <choice value="vi"/>
+        <choice value="zh"/>
       </choices>
       <default>'auto'</default>
       <summary>Spoken language</summary>
@@ -55,8 +67,20 @@
     <key name="summary-language" type="s">
       <choices>
         <choice value="auto"/>
-        <choice value="en"/>
+        <choice value="ar"/>
         <choice value="de"/>
+        <choice value="el"/>
+        <choice value="en"/>
+        <choice value="es"/>
+        <choice value="fr"/>
+        <choice value="it"/>
+        <choice value="ja"/>
+        <choice value="ko"/>
+        <choice value="nl"/>
+        <choice value="pl"/>
+        <choice value="pt"/>
+        <choice value="vi"/>
+        <choice value="zh"/>
       </choices>
       <default>'auto'</default>
       <summary>Summary language</summary>

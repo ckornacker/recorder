@@ -3,7 +3,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "language": {"type": "string", "enum": ["de", "en"]},
+    "language": {"type": "string", "enum": ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"]},
     "executive_summary": {"type": "array", "items": {"$ref": "#/$defs/claim"}, "maxItems": 4},
     "decisions_and_outcomes": {"type": "array", "items": {"$ref": "#/$defs/claim"}},
     "actions": {"type": "array", "items": {"$ref": "#/$defs/action"}},

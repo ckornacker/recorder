@@ -2,10 +2,13 @@
 use crate::SummaryModel;
 use serde_json::Value;
 
-/// One kind of model call. `Combined` merges `Corrections` and `Summary`.
+/// One kind of model call. `Language` and `Owners` each label a batch of
+/// statements. `Combined` merges `Corrections` and `Summary`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Pass {
+    Language,
     Extraction,
+    Owners,
     Combined,
     Corrections,
     Summary,
@@ -53,13 +56,14 @@ pub(super) fn prompt(request: &Request) -> String {
             let rules = instruction("## System instruction");
             format!(
                 "{rules}\n\
-                 For auto, choose en or de according to the main spoken language. \
                  Check every turn for a personal commitment and list each one as a task. \
                  Never reuse an ID for an unrelated claim. \
                  Respond concisely. Example structure (replace every example value): \
                  {EXAMPLE} {extra}"
             )
         }
+        Pass::Language => instruction("## Language instruction").to_owned(),
+        Pass::Owners => instruction("## Owner instruction").to_owned(),
         Pass::Corrections => instruction("## Corrections instruction").to_owned(),
         Pass::Summary => format!("{} {extra}", instruction("## Summary instruction")),
         Pass::Combined => format!("{} {extra}", instruction("## Consolidation instruction")),
@@ -104,6 +108,21 @@ mod tests {
             data,
             retry: false,
         })
+    }
+
+    #[test]
+    fn every_pass_has_its_own_instruction() {
+        for (pass, words) in [
+            (Pass::Language, "code of the language"),
+            (Pass::Extraction, "taking minutes"),
+            (Pass::Owners, "grammatical person"),
+            (Pass::Combined, "executive_summary and corrections"),
+            (Pass::Corrections, "object with corrections"),
+            (Pass::Summary, "object with executive_summary"),
+        ] {
+            let text = render(SummaryModel::Gemma4E4b, pass, &json!({}));
+            assert!(text.contains(words), "{pass:?}");
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Recorder
 
-Records Linux meetings, or processes existing audio, into a speaker transcript and meeting notes that link back to it. Speech recognition and notes run locally. Supports German, English and mixed speech. Use it from the command line, the GNOME top bar or as a Rust library.
+Records Linux meetings, or processes existing audio, into a speaker transcript and meeting notes that link back to it. Speech recognition and notes run locally. Use it from the command line, the GNOME top bar or as a Rust library.
 
 See the example [notes](examples/summary.md) and [transcript](examples/transcript.md).
 
@@ -26,6 +26,12 @@ This writes `transcript.md` and `summary.md` to `meeting.wav.recording/`. Existi
 ```
 
 Run `recorder --help` for all options.
+
+## Languages
+
+Meetings and notes can be in Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish or Vietnamese. Recorder detects the spoken language, or you can set it with `--language`. Notes use one language per meeting and follow the spoken one. Set `--summary-language` to choose another.
+
+German and English are tested best. The [other languages](docs/adr/0014-shared-languages.md) had short checks only.
 
 ## Choose exports
 
@@ -122,7 +128,7 @@ On Linux, Recorder prefers a discrete Vulkan GPU and falls back to the CPU if a 
 
 - **Review tasks, deadlines and names against the linked turns.** Recorder checks that citations exist and takes task owners from the quoted speaker, but a valid link does not guarantee a correct summary.
 - Turns without a clear speaker are labeled unknown. Two people talking at once on the same track can obscure each other. Each track supports up to eight speakers.
-- Cohere handles mixed German and English with `--language auto`. Whisper detects one language per file.
+- With `--language auto`, Cohere handles meetings that mix languages. Whisper detects one language per file.
 - [Longer meetings](docs/adr/0010-independent-note-windows.md) are split into windows and merged. Similar items can appear twice. If a window fails, the notes mark the missing time range.
 - **Changed during the meeting** lists decisions, tasks and questions that a later statement replaced, with evidence for both versions.
 

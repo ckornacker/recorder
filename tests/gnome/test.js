@@ -2,7 +2,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-import {elapsed, RecorderJob} from '../../gnome-extension/recorder.js';
+import {elapsed, loadCatalog, RecorderJob} from '../../gnome-extension/recorder.js';
 import {recordingOptions, outputRoot, profileLabel} from '../../gnome-extension/settings.js';
 
 const executable = Gio.File.new_for_uri(import.meta.url).get_parent().get_child('mock-recorder').get_path();
@@ -59,6 +59,18 @@ try {
     assert(profileLabel({title: 'High Accuracy', bytes: 39595607008}) === 'High Accuracy · 39.60 GB',
         'high accuracy profile size');
     assert(elapsed(0, 3602 * GLib.USEC_PER_SEC) === '01:00:02', 'hour rollover');
+    const catalog = async (json, status = 0) => {
+        GLib.setenv('MOCK_CATALOG', json, true);
+        GLib.setenv('MOCK_STATUS', String(status), true);
+        try {
+            return await loadCatalog(executable, new Gio.Cancellable());
+        } catch (e) {
+            return null;
+        }
+    };
+    assert((await catalog('{"profiles":{},"languages":{"de":"German"}}')).languages.de === 'German', 'current catalog');
+    assert(await catalog('{"profiles":{}}') === null, 'a CLI without languages needs an update');
+    assert(await catalog('{}', 1) === null, 'failed catalog query');
     const {job, stages} = await exercise('Demo & review 16.30');
     assert(job.phase === 'complete' && job.hasTranscript && job.hasSummary, 'successful exports');
     assert(stages.join(' ').includes('mic system diarizing transcript summarizing'), 'ordered events');

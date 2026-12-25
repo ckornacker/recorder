@@ -10,11 +10,12 @@ use crate::{
     assets::SummaryAssets,
     process::ToolError,
     speech::{Turn, speaker_id},
+    text::{contains_deadline, contains_words, is_question, word_count},
 };
 use anyhow::{Context, Result, ensure};
 use prompt::{Pass, Request, prompt, prompt_file, prompt_json};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value, json};
 use std::{collections::BTreeMap, fs, ops::Range, path::Path, process::Command};
 use windows::windows;
 
@@ -23,6 +24,9 @@ const MAX_SUMMARY_POINTS: usize = 4;
 /// Escaped bytes of merged notes, counted as one token each. With up to 2,304
 /// generated tokens, a context of 16,384 leaves 1,080 for the instructions.
 const CONSOLIDATION_BUDGET: usize = 13_000;
+/// Turns, and bytes of each, for language detection.
+const SAMPLE_TURNS: usize = 20;
+const SAMPLE_BYTES: usize = 200;
 
 #[derive(Serialize, Deserialize, Default, Debug)]
 #[serde(deny_unknown_fields)]
@@ -63,53 +67,15 @@ pub(super) enum Change {
     Action(Action, Action),
 }
 
-/// Lowercase words without punctuation.
-fn words(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .map(str::to_lowercase)
-        .collect()
-}
-
-/// Match whole words, ignoring case and punctuation.
-fn contains_words(text: &str, phrase: &str) -> bool {
-    let phrase = words(phrase);
-    !phrase.is_empty() && words(text).windows(phrase.len()).any(|w| w == phrase)
-}
-
-/// Like [`contains_words`], but reject a match that leaves out a part of the
-/// date and so changes it.
-pub(super) fn contains_deadline(text: &str, deadline: &str) -> bool {
-    let (text, deadline) = (words(text), words(deadline));
-    !deadline.is_empty()
-        && (0..text.len()).any(|start| {
-            let (before, rest) = text.split_at(start);
-            rest.strip_prefix(&deadline[..])
-                .is_some_and(|after| !changes_date(before, after))
-        })
-}
-
-/// Whether the words around a date shift it, as in "the Friday after next".
-fn changes_date(before: &[String], after: &[String]) -> bool {
-    const BEFORE: [&str; 7] = [
-        "after",
-        "nach",
-        "not before",
-        "nicht vor",
-        "übernächste",
-        "übernächsten",
-        "übernächster",
-    ];
-    after.starts_with(&words("after next"))
-        || BEFORE.iter().any(|shift| before.ends_with(&words(shift)))
-}
-
 impl Action {
-    /// Take the owner from the turn that contains the quoted commitment. The
+    /// Find the owner through the turn that contains the quoted commitment. The
     /// model often names the person who asked instead.
-    fn resolve_owner(&self, cited: &[&Turn], job: &Meeting) -> Option<String> {
+    fn resolve_owner(&self, cited: &[&Turn], job: &Meeting, spoken: Language) -> Option<Owner> {
         let quote = self.owner_quote.as_deref()?;
-        if quote.contains('?') || words(quote).len() < 2 {
+        // These languages always state the subject. Elsewhere "i" can be another
+        // word, and a single verb such as "Wyślę" can accept a task.
+        let states_subject = matches!(spoken, Language::De | Language::En);
+        if is_question(quote) || states_subject && word_count(quote) < 2 {
             return None;
         }
         let mut matches = cited.iter().filter(|t| contains_words(&t.text, quote));
@@ -117,19 +83,54 @@ impl Action {
         if matches.next().is_some() || turn.overlap {
             return None;
         }
-        if contains_words(quote, "I") || contains_words(quote, "ich") {
-            return turn.speaker.map(speaker_id);
+        let speaker = turn.speaker.map(speaker_id);
+        let has = |words: [&str; 2]| words.iter().any(|word| contains_words(quote, word));
+        if states_subject && has(["I", "ich"]) {
+            return speaker.map(Owner::Certain);
         }
-        // "We'll send Lea the draft" names a recipient.
-        if contains_words(quote, "we") || contains_words(quote, "wir") {
-            return None;
-        }
-        let id = self.owner_speaker_id.as_ref()?;
-        job.names
+        let id = self.owner_speaker_id.clone()?;
+        let named = job
+            .names
             .iter()
-            .find(|(n, name)| speaker_id(**n) == *id && contains_words(quote, name))
-            .map(|_| id.clone())
+            .any(|(&n, name)| speaker_id(n) == id && contains_words(quote, name));
+        if states_subject {
+            // "We'll send Lea the draft" names a recipient.
+            return (named && !has(["we", "wir"])).then_some(Owner::Certain(id));
+        }
+        if speaker.as_ref() == Some(&id) {
+            return Some(Owner::Speaker(id));
+        }
+        named.then_some(Owner::Named(id))
     }
+}
+
+/// A task owner, and how the quote supports them.
+enum Owner {
+    Certain(String),
+    /// Speaks the quote, but may be talking about someone else.
+    Speaker(String),
+    /// Is named in the quote, but may only receive something.
+    Named(String),
+}
+
+/// An owner who depends on the grammatical person of the quote.
+struct Unconfirmed {
+    action: usize,
+    quote: String,
+    is_speaker: bool,
+}
+
+/// The grammatical person who will do the task in a statement.
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+enum Person {
+    #[serde(rename = "first_person")]
+    First,
+    #[serde(rename = "second_person")]
+    Second,
+    #[serde(rename = "third_person")]
+    Third,
+    #[serde(rename = "unclear")]
+    Unclear,
 }
 
 /// Position of a turn from its ID. `t001` is the first.
@@ -152,15 +153,33 @@ pub(super) fn speaker_names(
 }
 
 impl Notes {
-    /// Drop owners and deadlines that the cited turns do not support.
-    fn ground_actions(&mut self, turns: &[Turn], job: &Meeting) {
-        for action in &mut self.actions {
+    /// Drop owners and deadlines that the cited turns do not support. Returns
+    /// the owners that still need confirmation.
+    fn ground_actions(
+        &mut self,
+        turns: &[Turn],
+        job: &Meeting,
+        spoken: Language,
+    ) -> Vec<Unconfirmed> {
+        let mut unconfirmed = vec![];
+        for (i, action) in self.actions.iter_mut().enumerate() {
             let cited: Vec<_> = action
                 .evidence
                 .iter()
                 .filter_map(|id| turns.iter().find(|t| t.id == *id))
                 .collect();
-            action.owner_speaker_id = action.resolve_owner(&cited, job);
+            let owner = action.resolve_owner(&cited, job, spoken);
+            let is_speaker = matches!(owner, Some(Owner::Speaker(_)));
+            if is_speaker || matches!(owner, Some(Owner::Named(_))) {
+                unconfirmed.push(Unconfirmed {
+                    action: i,
+                    quote: action.owner_quote.clone().unwrap_or_default(),
+                    is_speaker,
+                });
+            }
+            action.owner_speaker_id = owner.map(|owner| match owner {
+                Owner::Certain(id) | Owner::Speaker(id) | Owner::Named(id) => id,
+            });
             if action
                 .due_phrase
                 .as_ref()
@@ -169,6 +188,7 @@ impl Notes {
                 action.due_phrase = None;
             }
         }
+        unconfirmed
     }
 
     fn validate(
@@ -216,34 +236,35 @@ fn check_claim(text: &str, ids: &[String], known: impl Fn(&str) -> bool) -> Resu
     Ok(())
 }
 
-/// Pick one language for all windows, falling back to counting common words.
-fn language_for(job: &Meeting, turns: &[Turn]) -> Language {
-    if job.summary_language != Language::Auto {
-        return job.summary_language;
+/// The notes follow the spoken language unless selected otherwise.
+fn notes_language(job: &Meeting, spoken: Language) -> Language {
+    match job.summary_language {
+        Language::Auto => spoken,
+        language => language,
     }
-    if job.language != Language::Auto {
-        return job.language;
+}
+
+/// Up to `SAMPLE_TURNS` turns, taken in neighboring pairs across the meeting. A
+/// fixed step could skip one side of a conversation.
+fn sample(turns: &[Turn]) -> Vec<&Turn> {
+    if turns.len() <= SAMPLE_TURNS {
+        return turns.iter().collect();
     }
-    let mut score = 0;
-    for turn in turns {
-        for word in words(&turn.text) {
-            score += match word.as_str() {
-                "der" | "die" | "das" | "den" | "dem" | "ein" | "eine" | "ich" | "du" | "wir"
-                | "ist" | "sind" | "und" | "oder" | "mit" | "für" | "auf" | "nicht" | "zu"
-                | "ja" | "danke" | "bis" | "morgen" | "haben" | "werden" | "können" | "werde"
-                | "bitte" | "guten" | "hallo" => 1,
-                "the" | "a" | "an" | "i" | "you" | "we" | "is" | "are" | "and" | "or" | "with"
-                | "for" | "on" | "not" | "to" | "yes" | "thanks" | "by" | "tomorrow" | "have"
-                | "will" | "can" | "this" | "that" | "please" | "hello" => -1,
-                _ if word.contains(['ä', 'ö', 'ü', 'ß']) => 1,
-                _ => 0,
-            };
-        }
-    }
-    if score > 0 {
-        Language::De
-    } else {
-        Language::En
+    let pairs = SAMPLE_TURNS / 2;
+    (0..pairs)
+        .flat_map(|pair| {
+            let start = pair * (turns.len() - 1) / pairs;
+            &turns[start..start + 2]
+        })
+        .collect()
+}
+
+/// `a` to `z`, then `aa`, `ab` and so on.
+fn letter_key(index: usize) -> String {
+    let letter = char::from(b'a' + (index % 26) as u8);
+    match index / 26 {
+        0 => letter.into(),
+        n => format!("{}{letter}", letter_key(n - 1)),
     }
 }
 
@@ -263,7 +284,7 @@ fn low_memory(meminfo: &str) -> bool {
 }
 
 /// Read the first JSON value. Errors omit the input, which can quote the meeting.
-fn parse<T: serde::de::DeserializeOwned>(output: &[u8]) -> Result<T> {
+fn parse<T: DeserializeOwned>(output: &[u8]) -> Result<T> {
     let mut stream = serde_json::Deserializer::from_slice(output).into_iter::<T>();
     stream.next().context("no notes generated")?.map_err(|e| {
         let reason = match e.classify() {
@@ -368,6 +389,124 @@ impl<F: Fn(Event)> Recorder<F> {
         })
     }
 
+    /// Ask the writer to label each statement in one call. Small models answer
+    /// such a narrow question more reliably than as part of the extraction. They
+    /// need a telling `key`, and letters that tie the answers to the statements.
+    fn classify<T: DeserializeOwned>(
+        &self,
+        pass: Pass,
+        key: &str,
+        statements: &[&str],
+        labels: &Value,
+        generate: &mut impl FnMut(Request) -> Result<Vec<u8>>,
+    ) -> Result<Validation<Vec<T>>> {
+        let letters: Vec<_> = (0..statements.len()).map(letter_key).collect();
+        let by_letter =
+            |values: Vec<Value>| -> Map<_, _> { letters.iter().cloned().zip(values).collect() };
+        let answer = json!({"type": "string", "enum": labels});
+        let schema = json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                key: {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": by_letter(vec![answer; statements.len()]),
+                    "required": letters,
+                },
+            },
+            "required": [key],
+        });
+        let statements = statements.iter().map(|&text| text.into()).collect();
+        let data = json!({"statements": by_letter(statements)});
+        self.validated(
+            |retry| {
+                generate(Request {
+                    model: self.settings.writer(),
+                    pass,
+                    schema: &schema,
+                    data: &data,
+                    retry,
+                })
+            },
+            |out| {
+                let mut output: BTreeMap<String, BTreeMap<String, T>> = parse(out)?;
+                let mut answers = output.remove(key).context("missing answers")?;
+                letters
+                    .iter()
+                    .map(|letter| answers.remove(letter))
+                    .collect::<Option<_>>()
+                    .context("expected one answer per statement")
+            },
+        )
+    }
+
+    /// Find the spoken language with the most text in a sample across the
+    /// meeting, or `Auto` if that fails. Leaving the choice to the extraction can
+    /// produce notes that claim one language and use another.
+    fn detect_language(
+        &self,
+        turns: &[Turn],
+        languages: &Value,
+        generate: &mut impl FnMut(Request) -> Result<Vec<u8>>,
+    ) -> Result<Language> {
+        let sample: Vec<_> = sample(turns)
+            .into_iter()
+            .map(|turn| &turn.text[..turn.text.floor_char_boundary(SAMPLE_BYTES)])
+            .collect();
+        let answers =
+            match self.classify(Pass::Language, "languages", &sample, languages, generate)? {
+                Validation::Valid(answers) => answers,
+                Validation::Invalid(e) => {
+                    self.warn(format!("Could not detect the spoken language: {e}"));
+                    return Ok(Language::Auto);
+                }
+            };
+        let mut bytes = BTreeMap::new();
+        for (language, text) in answers.into_iter().zip(sample) {
+            if language != Language::Auto {
+                *bytes.entry(language).or_insert(0) += text.len();
+            }
+        }
+        let main = bytes.into_iter().max_by_key(|&(_, bytes)| bytes);
+        Ok(main.map_or(Language::Auto, |(language, _)| language))
+    }
+
+    /// Drop speakers who are not talking about themselves, and named people if
+    /// the speaker does the task instead.
+    fn confirm_owners(
+        &self,
+        notes: &mut Notes,
+        unconfirmed: &[Unconfirmed],
+        generate: &mut impl FnMut(Request) -> Result<Vec<u8>>,
+    ) -> Result<()> {
+        if unconfirmed.is_empty() {
+            return Ok(());
+        }
+        let quotes: Vec<_> = unconfirmed.iter().map(|u| u.quote.as_str()).collect();
+        let labels = json!(["first_person", "second_person", "third_person", "unclear"]);
+        let persons = match self.classify(Pass::Owners, "persons", &quotes, &labels, generate)? {
+            Validation::Valid(persons) => persons
+                .into_iter()
+                .map(Some)
+                .collect::<Vec<Option<Person>>>(),
+            Validation::Invalid(e) => {
+                self.warn(format!(
+                    "Could not confirm task owners: {e}. Leaving them unassigned"
+                ));
+                vec![None; unconfirmed.len()]
+            }
+        };
+        for (owner, person) in unconfirmed.iter().zip(persons) {
+            let confirmed =
+                person.is_some_and(|person| (person == Person::First) == owner.is_speaker);
+            if !confirmed {
+                notes.actions[owner.action].owner_speaker_id = None;
+            }
+        }
+        Ok(())
+    }
+
     /// Extract notes window by window, then consolidate them. `generate` runs
     /// the model.
     fn summarize_with(
@@ -376,22 +515,38 @@ impl<F: Fn(Event)> Recorder<F> {
         turns: &[Turn],
         mut generate: impl FnMut(Request) -> Result<Vec<u8>>,
     ) -> Result<Notes> {
-        let language = language_for(job, turns);
-        let mut notes = Notes {
-            language,
-            ..Notes::default()
-        };
         if turns.is_empty() {
-            return Ok(notes);
+            return Ok(Notes {
+                language: notes_language(job, job.language),
+                ..Notes::default()
+            });
         }
-        let speakers = speaker_names(job, turns, language);
         let mut schema: Value = serde_json::from_str(include_str!("../notes.schema.json"))?;
         // The small writer tends to fill every available slot, repeating
         // tasks and overstating tentative remarks on very short calls.
         if turns.len() <= 8 {
             schema["properties"]["executive_summary"]["maxItems"] = json!(2);
         }
-        schema["properties"]["language"]["enum"] = json!([language.code()]);
+        let spoken = match job.language {
+            Language::Auto => {
+                let languages = &schema["properties"]["language"]["enum"];
+                self.detect_language(turns, languages, &mut generate)?
+            }
+            language => language,
+        };
+        let language = match notes_language(job, spoken) {
+            Language::Auto => {
+                self.warn("Writing the notes in English");
+                Language::En
+            }
+            language => language,
+        };
+        schema["properties"]["language"]["enum"] = json!([language]);
+        let speakers = speaker_names(job, turns, language);
+        let mut notes = Notes {
+            language,
+            ..Notes::default()
+        };
         let batches = windows(turns);
         let count = batches.len();
         let writer = self.settings.writer();
@@ -427,14 +582,19 @@ impl<F: Fn(Event)> Recorder<F> {
                 },
                 |out| {
                     let mut window: Notes = parse(out)?;
-                    window.ground_actions(&visible, job);
+                    let unconfirmed = window.ground_actions(&visible, job, spoken);
                     window.validate(&visible, &speakers, language)?;
-                    Ok(window)
+                    Ok((window, unconfirmed))
                 },
             )?;
             match window {
-                Validation::Valid(window) if count == 1 => return Ok(window),
-                Validation::Valid(window) => notes.merge(window),
+                Validation::Valid((mut window, unconfirmed)) => {
+                    self.confirm_owners(&mut window, &unconfirmed, &mut generate)?;
+                    if count == 1 {
+                        return Ok(window);
+                    }
+                    notes.merge(window);
+                }
                 Validation::Invalid(e) => {
                     self.warn(format!(
                         "Skipping notes window {} of {count} after two invalid outputs: {e}",

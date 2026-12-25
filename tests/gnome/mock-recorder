@@ -1,6 +1,10 @@
 #!/bin/bash
 # Synthetic JSONL job. Do not start PipeWire or read the caller's recordings.
 set -eu
+if [[ "$1" == --capabilities ]]; then
+    echo "$MOCK_CATALOG"
+    exit "${MOCK_STATUS:-0}"
+fi
 [[ "$1 $2 $3" == '--record --json --stop-on-eof' ]]
 [[ "$4 $5 $6" == '--profile high-accuracy --output-dir' ]]
 output="$7"

@@ -26,6 +26,7 @@
 //! # }
 //! ```
 mod assets;
+mod language;
 mod markdown;
 mod models;
 mod notes;
@@ -33,9 +34,10 @@ mod notes;
 mod pipewire;
 mod process;
 mod speech;
+mod text;
 
 use anyhow::{Context, Result, ensure};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
     collections::BTreeMap,
     fmt, fs,
@@ -51,26 +53,8 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+pub use language::Language;
 pub use models::{AsrModel, Capabilities, Profile, ProfileInfo, SummaryModel, capabilities};
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Language {
-    #[default]
-    Auto,
-    De,
-    En,
-}
-
-impl Language {
-    fn code(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::De => "de",
-            Self::En => "en",
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Exports {
@@ -187,11 +171,10 @@ impl Meeting {
         if let Some(name) = self.names.get(&n) {
             return name.clone();
         }
-        match (n, language) {
-            (0, Language::De) => "Ich".into(),
-            (0, _) => "Me".into(),
-            (_, Language::De) => format!("Sprecher {n}"),
-            (_, _) => format!("Speaker {n}"),
+        let labels = language.labels();
+        match n {
+            0 => labels.me.into(),
+            _ => format!("{} {n}", labels.speaker),
         }
     }
 }

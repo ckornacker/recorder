@@ -1,73 +1,11 @@
 //! Renders both exports.
 use crate::{
     Language, Meeting,
-    notes::{Action, Change, Claim, Notes, contains_deadline, speaker_names, turn_index},
+    notes::{Action, Change, Claim, Notes, speaker_names, turn_index},
     speech::Turn,
+    text::{contains_deadline, is_cjk},
 };
 use std::{collections::BTreeMap, fmt::Write, path::Path};
-
-struct Labels {
-    transcript: &'static str,
-    notes: &'static str,
-    summary: &'static str,
-    decisions: &'static str,
-    actions: &'static str,
-    questions: &'static str,
-    changes: &'static str,
-    no_speech: &'static str,
-    none_recorded: &'static str,
-    missing: &'static str,
-    end: &'static str,
-    overlap: &'static str,
-    unknown: &'static str,
-    unassigned: &'static str,
-    no_deadline: &'static str,
-}
-
-const ENGLISH: Labels = Labels {
-    transcript: "Transcript",
-    notes: "Meeting notes",
-    summary: "Executive summary",
-    decisions: "Decisions and outcomes",
-    actions: "Action items",
-    questions: "Open questions",
-    changes: "Changed during the meeting",
-    no_speech: "No speech detected.",
-    none_recorded: "None recorded.",
-    missing: "Notes missing for",
-    end: "end",
-    overlap: "overlap",
-    unknown: "Unknown",
-    unassigned: "Unassigned",
-    no_deadline: "No deadline set",
-};
-
-const GERMAN: Labels = Labels {
-    transcript: "Transkript",
-    notes: "Besprechungsnotizen",
-    summary: "Kurzfassung",
-    decisions: "Entscheidungen und Ergebnisse",
-    actions: "Aufgaben",
-    questions: "Offene Fragen",
-    changes: "Im Meeting geändert",
-    no_speech: "Keine Sprache erkannt.",
-    none_recorded: "Keine Angaben.",
-    missing: "Notizen fehlen für",
-    end: "Ende",
-    overlap: "gleichzeitig",
-    unknown: "Unbekannt",
-    unassigned: "Nicht zugewiesen",
-    no_deadline: "Keine Frist",
-};
-
-impl Labels {
-    fn for_language(language: Language) -> &'static Self {
-        match language {
-            Language::De => &GERMAN,
-            Language::Auto | Language::En => &ENGLISH,
-        }
-    }
-}
 
 /// Position of the punctuation that would start a list, as in "1. Mai".
 fn list_marker(line: &str) -> Option<usize> {
@@ -115,7 +53,7 @@ fn time(turn: &Turn) -> String {
 fn name(job: &Meeting, speaker: Option<u8>, language: Language) -> String {
     match speaker {
         Some(n) => clean(&job.speaker_name(n, language)),
-        None => Labels::for_language(language).unknown.into(),
+        None => language.labels().unknown.into(),
     }
 }
 
@@ -127,7 +65,8 @@ fn note_text(
     turns: &[Turn],
     speakers: &BTreeMap<String, String>,
 ) -> String {
-    let separator = |c: char| !c.is_alphanumeric() && c != '_';
+    // Chinese, Japanese and Korean text can follow an ID without a space.
+    let separator = |c: char| !c.is_alphanumeric() && c != '_' || is_cjk(c);
     let spoken = |id: &str| {
         evidence.iter().any(|turn| {
             turns[turn_index(turn).unwrap()]
@@ -166,7 +105,7 @@ pub(crate) fn title(job: &Meeting, paired: bool) -> String {
 }
 
 pub(crate) fn transcript(title: &str, job: &Meeting, turns: &[Turn]) -> String {
-    let labels = Labels::for_language(job.language);
+    let labels = job.language.labels();
     let mut md = format!("# {title} — {}\n", labels.transcript);
     if turns.is_empty() {
         writeln!(md, "\n{}", labels.no_speech).unwrap();
@@ -207,7 +146,7 @@ pub(crate) fn summary(
     notes: &Notes,
     transcript_reference: Option<&str>,
 ) -> String {
-    let labels = Labels::for_language(notes.language);
+    let labels = notes.language.labels();
     let mut md = String::new();
     if let Some(path) = transcript_reference {
         // A JSON string is also a quoted YAML string.
@@ -359,6 +298,26 @@ mod tests {
             assert!(md.contains(&format!("- [ ] **{me}** — Test s3 (A\\*B)")));
             assert!(md.contains(&format!("- s3 → {third}")));
             assert!(md.contains(&format!("→ **{me}** — Test {third} (A\\*B)")));
+        }
+    }
+
+    #[test]
+    fn speaker_ids_are_replaced_in_text_without_spaces() {
+        let turns = [Turn {
+            id: "t001".into(),
+            speaker: Some(1),
+            text: "好的".into(),
+            start: None,
+            overlap: false,
+        }];
+        for (language, text, expected) in [
+            (Language::Zh, "s1将发送邀请", "说话人 1将发送邀请"),
+            (Language::Ja, "s1が送る", "話者 1が送る"),
+            (Language::Ko, "s1이 보낸다", "화자 1이 보낸다"),
+        ] {
+            let speakers = speaker_names(&Meeting::default(), &turns, language);
+            let text = note_text(text, &["t001".into()], &turns, &speakers);
+            assert_eq!(text, expected);
         }
     }
 

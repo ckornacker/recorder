@@ -1,12 +1,13 @@
 # Recorder
 
-Local Rust meeting transcription and Markdown notes for German and English. See [README.md](README.md) for supported platforms, profiles and CLI behavior. [Decision records](docs/adr/README.md) cover design rationale and [RESEARCH.md](RESEARCH.md) future work.
+Local Rust meeting transcription and Markdown notes in 14 languages. See [README.md](README.md) for supported platforms, profiles and CLI behavior. [Decision records](docs/adr/README.md) cover design rationale and [RESEARCH.md](RESEARCH.md) future work.
 
 ## Code map
 
 - Keep `src/main.rs` focused on CLI arguments, signals and output. Put reusable orchestration in `src/lib.rs`. Frontends rely on the headless API and the [JSONL event stream](docs/integration.md).
 - `gnome-extension/` contains the GNOME Shell panel, preferences and asynchronous CLI controller. Keep settings shared through GSettings and snapshot them at recording start. See [setup](README.md#gnome-shell-top-bar) and [frontend checks](README.md#development).
 - `src/pipewire.rs` handles Linux capture. `src/process.rs` runs decoders and inference tools. `src/models.rs` defines model choices for inference and frontend discovery. `src/assets.rs` verifies downloads against `assets.json`.
+- `src/language.rs` lists the languages and export labels. Keep it in sync with the notes and GSettings schemas. `src/text.rs` matches words across scripts.
 - `src/speech.rs` builds speaker turns. `src/notes.rs` generates and validates notes, with prompts, windowing and merging in `src/notes/`. `src/markdown.rs` renders both exports. Keep [the prompt](summary-prompt.md), [schema](notes.schema.json) and Rust types in sync.
 
 ## Invariants

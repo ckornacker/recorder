@@ -19,9 +19,9 @@ otherwise correct result.
 
 ## Decision
 
-Choose one notes language before extraction. Respect the requested notes
-language, then the input language. If both are automatic, count German and
-English cues across the transcript and use English for ties.
+Write all notes of a meeting in one language. Use the requested notes language,
+then the spoken one. If that is automatic, let the writer
+[detect it](0014-shared-languages.md) before extraction.
 
 Keep the [single-window prompt and schema](../../summary-prompt.md) for
 independent extraction. Repeat the last two turns for context. Split long

@@ -4,7 +4,7 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {query} from './recorder.js';
+import {loadCatalog, query} from './recorder.js';
 import {executable, outputRoot, profileLabel} from './settings.js';
 
 function button(icon, tooltip, action) {
@@ -23,6 +23,11 @@ export default class RecorderPreferences extends ExtensionPreferences {
         this._settings = this.getSettings();
         this._cancel = new Gio.Cancellable();
         this._signals = [];
+        this._catalog = loadCatalog(executable(), this._cancel);
+        this._catalog.catch(() => {
+            if (!this._cancel.is_cancelled())
+                window.add_toast(new Adw.Toast({title: 'Run the Meeting Recorder installer to update the local CLI'}));
+        });
         window.set_default_size(620, 640);
         this._recording(window);
         this._models(window);
@@ -75,6 +80,19 @@ export default class RecorderPreferences extends ExtensionPreferences {
         return {row, sync};
     }
 
+    // The CLI defines the languages. Until it answers, only 'auto' is known.
+    _language(group, key, title, automatic) {
+        let languages = [];
+        const choice = this._choice(group, key, title, () => [['auto', automatic], ...languages]);
+        this._catalog.then(catalog => {
+            if (this._cancel.is_cancelled())
+                return;
+            languages = Object.entries(catalog.languages).sort(([, a], [, b]) => a.localeCompare(b));
+            choice.sync();
+        }).catch(() => {}); // Reported once for the whole window.
+        return choice;
+    }
+
     _recording(window) {
         const page = new Adw.PreferencesPage({title: 'Recording', icon_name: 'audio-input-microphone-symbolic'});
         window.add(page);
@@ -123,12 +141,10 @@ export default class RecorderPreferences extends ExtensionPreferences {
 
         const speech = new Adw.PreferencesGroup({
             title: 'Speech',
-            description: 'For mixed German and English, use Cohere with automatic detection. Whisper detects one language per track. Leave your name blank to use a default label.',
+            description: 'For meetings in several languages, use Cohere with automatic detection. Whisper detects one language per track. Leave your name blank to use a default label.',
         });
         page.add(speech);
-        this._choice(speech, 'language', 'Spoken language', () => [
-            ['auto', 'Detect automatically'], ['de', 'German'], ['en', 'English'],
-        ]);
+        this._language(speech, 'language', 'Spoken language', 'Detect automatically');
         this._switch(speech, 'shared-mic', 'Shared microphone', 'Tell apart several people speaking into the microphone.');
         const name = new Adw.EntryRow({title: 'Your name in the transcript'});
         this._settings.bind('mic-name', name, 'text', Gio.SettingsBindFlags.DEFAULT);
@@ -148,7 +164,7 @@ export default class RecorderPreferences extends ExtensionPreferences {
         page.add(defaults);
         let catalog;
         try {
-            catalog = await query(executable(), '--capabilities', this._cancel);
+            catalog = await this._catalog;
         } catch (e) {
             if (!this._cancel.is_cancelled())
                 defaults.description = 'Could not load models. Run the Meeting Recorder installer to update the local CLI.';
@@ -197,9 +213,7 @@ export default class RecorderPreferences extends ExtensionPreferences {
         page.add(markdown);
         this._switch(markdown, 'export-transcript', 'Transcript', 'Save the full conversation with timestamps and speakers.');
         this._switch(markdown, 'export-summary', 'Summary', 'Save meeting notes, decisions and action items.');
-        const language = this._choice(markdown, 'summary-language', 'Summary language', () => [
-            ['auto', 'Follow the meeting'], ['de', 'German'], ['en', 'English'],
-        ]);
+        const language = this._language(markdown, 'summary-language', 'Summary language', 'Follow the meeting');
 
         const storage = new Adw.PreferencesGroup({title: 'Storage'});
         page.add(storage);

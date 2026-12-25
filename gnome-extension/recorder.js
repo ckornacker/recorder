@@ -27,6 +27,14 @@ export async function query(executable, option, cancel) {
     }
 }
 
+// Models and languages for the preferences. An older CLI lists no languages.
+export async function loadCatalog(executable, cancel) {
+    const catalog = await query(executable, '--capabilities', cancel);
+    if (!catalog.languages)
+        throw new Error('The local Recorder CLI is outdated');
+    return catalog;
+}
+
 export function elapsed(start, now = GLib.get_monotonic_time()) {
     const seconds = Math.floor((now - start) / GLib.USEC_PER_SEC);
     const parts = [Math.floor(seconds / 60) % 60, seconds % 60];

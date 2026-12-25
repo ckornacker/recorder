@@ -1,5 +1,5 @@
 //! Model choices shared by inference, the CLI and desktop frontends.
-use crate::{Settings, assets::MANIFEST};
+use crate::{Language, Settings, assets::MANIFEST};
 use clap::ValueEnum;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -174,6 +174,8 @@ pub struct Capabilities {
     pub profiles: BTreeMap<Profile, ProfileInfo>,
     pub asr_models: BTreeMap<AsrModel, &'static str>,
     pub summary_models: BTreeMap<SummaryModel, &'static str>,
+    /// Choices besides `auto` for both the spoken and the notes language.
+    pub languages: BTreeMap<Language, &'static str>,
 }
 
 /// Describe the built-in choices without touching the model cache.
@@ -181,11 +183,14 @@ pub fn capabilities() -> Capabilities {
     fn describe<K: ValueEnum + Copy + Ord, V>(value: impl Fn(K) -> V) -> BTreeMap<K, V> {
         K::value_variants().iter().map(|&k| (k, value(k))).collect()
     }
+    let mut languages = describe(Language::title);
+    languages.remove(&Language::Auto);
     Capabilities {
         capture_backend: cfg!(target_os = "linux").then_some("pipewire"),
         profiles: describe(ProfileInfo::from),
         asr_models: describe(AsrModel::title),
         summary_models: describe(SummaryModel::title),
+        languages,
     }
 }
 

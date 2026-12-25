@@ -9,6 +9,7 @@ Local Rust meeting transcription and Markdown notes in 14 languages. See [README
 - `src/pipewire.rs` handles Linux capture. `src/process.rs` runs decoders and inference tools. `src/models.rs` defines model choices for inference and frontend discovery. `src/assets.rs` verifies downloads against `assets.json`.
 - `src/language.rs` lists the languages and export labels. Keep it in sync with the notes and GSettings schemas. `src/text.rs` matches words across scripts.
 - `src/speech.rs` builds speaker turns. `src/notes.rs` generates and validates notes, with prompts, windowing and merging in `src/notes/`. `src/markdown.rs` renders both exports. Keep [the prompt](summary-prompt.md), [schema](notes.schema.json) and Rust types in sync.
+- [The architecture diagram](docs/architecture.svg) shows these parts and the tools they run. Update it when either changes.
 
 ## Invariants
 

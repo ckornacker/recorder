@@ -1,0 +1,4 @@
+#!/bin/sh
+# Fails with output that must not reach a frontend.
+echo "secret plan" >&2
+exit 1

@@ -1,6 +1,7 @@
 use crate::{Event, Recorder};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use serde::Deserialize;
+use serde_json::error::Category;
 use std::{
     env, fmt,
     fs::File,
@@ -32,21 +33,37 @@ impl Vulkan {
     }
 }
 
-/// A tool that exited unsuccessfully. Its stderr can quote meeting text.
+/// A tool that exited unsuccessfully. The message leaves out `stderr`, which can
+/// quote the meeting, because frontends show messages in notifications.
 #[derive(Debug)]
-pub(crate) struct ToolError {
+pub struct ToolError {
     pub tool: String,
     pub status: ExitStatus,
+    /// The end of the tool's error output.
     pub stderr: String,
 }
 
 impl fmt::Display for ToolError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} failed ({}): {}", self.tool, self.status, self.stderr)
+        write!(f, "{} failed ({})", self.tool, self.status)
     }
 }
 
 impl std::error::Error for ToolError {}
+
+/// Describe invalid tool output without the input, which can quote the meeting.
+pub(crate) fn json_error(error: &serde_json::Error) -> anyhow::Error {
+    let reason = match error.classify() {
+        Category::Data => "unexpected JSON fields or types",
+        Category::Eof => "incomplete JSON",
+        _ => "invalid JSON",
+    };
+    anyhow!(
+        "{reason} at line {}, column {}",
+        error.line(),
+        error.column()
+    )
+}
 
 #[derive(Deserialize)]
 struct Device {

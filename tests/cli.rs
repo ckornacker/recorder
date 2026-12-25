@@ -143,6 +143,36 @@ fn profiles_have_machine_readable_errors_and_never_download_offline() {
 }
 
 #[test]
+fn only_the_terminal_shows_the_output_of_a_failed_tool() {
+    let tmp = tempfile::tempdir().unwrap();
+    let audio = tmp.path().join("meeting.mp3");
+    fs::write(&audio, "not a WAV file").unwrap();
+    let run = |json: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_recorder"))
+            .env(
+                "PATH",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ffmpeg"),
+            )
+            .current_dir(tmp.path())
+            .args(["--offline", "--cache-dir", "cache"])
+            .args(json)
+            .arg(&audio)
+            .output()
+            .unwrap()
+    };
+    let out = run(&["--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let message = events(&out).pop().unwrap()["message"].to_string();
+    assert!(message.contains("ffmpeg failed"), "{message}");
+    let everything = [out.stdout, out.stderr].concat();
+    assert!(!String::from_utf8_lossy(&everything).contains("secret plan"));
+
+    let out = run(&[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("secret plan"));
+}
+
+#[test]
 fn refuses_to_overwrite_a_prior_meeting() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("summary.md");

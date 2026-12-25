@@ -2,6 +2,7 @@
 use crate::{
     AsrModel, Event, Language, Meeting, Recorder, Track,
     assets::{SpeechAssets, WhisperRuntime},
+    process::json_error,
 };
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -86,6 +87,7 @@ fn read_recognitions(json: &[u8], files: &[&Path]) -> Result<Vec<Recognition>> {
     let results = serde_json::Deserializer::from_slice(json)
         .into_iter::<Recognition>()
         .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| json_error(&e))
         .context("reading speech.cpp recognition output")?;
     ensure!(
         results
@@ -112,7 +114,9 @@ fn whisper_words(json: &[u8]) -> Result<Vec<Word>> {
         from: u64,
         to: u64,
     }
-    let output: Output = serde_json::from_slice(json)?;
+    let output: Output = serde_json::from_slice(json)
+        .map_err(|e| json_error(&e))
+        .context("reading Whisper output")?;
     let mut words = Vec::new();
     for segment in output.transcription {
         let text = segment.text.trim();
@@ -500,6 +504,21 @@ mod tests {
         assert!(read_recognitions(json, &[system, mic]).is_err());
         assert!(read_recognitions(json, &[mic]).is_err());
         assert!(read_recognitions(&[], &[mic, system]).is_err());
+    }
+
+    #[test]
+    fn malformed_output_is_reported_without_quoting_speech() {
+        let track = Path::new("mic.wav");
+        let recognition = br#"{"file":"mic.wav","stop":"complete","text":["secret plan"]}"#;
+        let whisper = br#"{"transcription":[{"offsets":"secret plan","text":""}]}"#;
+        for error in [
+            read_recognitions(recognition, &[track]).err().unwrap(),
+            whisper_words(whisper).err().unwrap(),
+        ] {
+            let message = format!("{error:#}");
+            assert!(message.contains("unexpected JSON fields or types"));
+            assert!(!message.contains("secret"), "{message}");
+        }
     }
 
     #[test]

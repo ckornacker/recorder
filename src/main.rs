@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use clap::{ArgGroup, CommandFactory, Parser, error::ErrorKind};
 use recorder::{
     AsrModel, Cancellation, CaptureOptions, Event, Exports, Language, Meeting, Outputs, Profile,
-    Recorder, Settings, StopRecording, SummaryModel, Tracks, capabilities,
+    Recorder, Settings, StopRecording, SummaryModel, ToolError, Tracks, capabilities,
 };
 use std::{
     io::{self, Write},
@@ -381,6 +381,10 @@ fn main() -> ExitCode {
                 },
                 json,
             );
+            // Only the terminal gets the output of a failed tool.
+            if !json && let Some(error) = e.downcast_ref::<ToolError>() {
+                eprintln!("{}", error.stderr);
+            }
             ExitCode::FAILURE
         }
     }

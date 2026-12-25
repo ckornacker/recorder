@@ -1,12 +1,12 @@
 # Recorder
 
-Records Linux meetings or processes existing audio, and writes a speaker transcript and meeting notes that link back to it. Speech recognition and notes run locally. Use it from the command line, from the GNOME top bar or as a Rust library.
+Records meetings or processes existing audio, and writes a speaker transcript and meeting notes that link back to it. Speech recognition and notes run locally. Use it from the command line, from the GNOME top bar or as a Rust library.
 
 See the example [notes](examples/summary.md) and [transcript](examples/transcript.md).
 
 ## Quick start
 
-Recorder runs on **Linux x86-64** (Vulkan or CPU) and **Apple Silicon with macOS 15 or later** (Metal). Live recording requires Linux. Building needs Rust 1.91 or later, a C compiler and CMake. WAV files work directly. Install FFmpeg for other formats.
+Recorder runs on **Linux x86-64** (Vulkan or CPU) and **Apple Silicon with macOS 15 or later** (Metal). Live recording currently requires Linux. macOS builds and tests pass in CI, but transcription has not been tried on a Mac yet. Reports are welcome. Building needs Rust 1.91 or later, a C compiler and CMake. WAV files work directly. Install FFmpeg for other formats.
 
 ```sh
 cargo build --release --locked
@@ -42,9 +42,9 @@ German and English are tested most. The [other languages](docs/adr/0014-shared-l
 | Summary | `--no-transcript` | Notes with plain timestamps. Speech recognition still runs. |
 | Neither | `--record --no-transcript --no-summary` | Audio only. Keeps both WAV files and runs no models. |
 
-## Live recording on Linux
+## Live recording
 
-Recording needs PipeWire with a session manager such as WirePlumber, plus `pw-dump` and `pw-record`. On Ubuntu both are in `pipewire-bin`.
+Recording needs Linux and PipeWire with a session manager such as WirePlumber, plus `pw-dump` and `pw-record`. On Ubuntu both are in `pipewire-bin`.
 
 ```sh
 ./target/release/recorder --record -p lightweight -o notes/standup
@@ -131,6 +131,12 @@ On Linux, Recorder prefers a discrete Vulkan GPU and falls back to the CPU if a 
 - With `--language auto`, Cohere handles meetings that mix languages. Whisper detects one language per file.
 - [Longer meetings](docs/adr/0010-independent-note-windows.md) are split into windows and merged. Similar items can appear twice. If a window fails, the notes mark the missing time range.
 - **Changed during the meeting** lists decisions, tasks and questions that a later statement replaced, with evidence for both versions.
+
+## Architecture
+
+Frontends use the Recorder CLI or the Rust library. The library runs each tool as a separate local process.
+
+![Frontends such as the GNOME extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library, which captures, decodes, transcribes, writes notes and exports Markdown. It runs a capture backend (PipeWire on Linux), FFmpeg, speech.cpp, CrispASR and llama.cpp locally. Models and runtimes are downloaded from Hugging Face and GitHub.](docs/architecture.svg)
 
 ## Headless integration
 

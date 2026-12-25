@@ -55,6 +55,7 @@ use tempfile::NamedTempFile;
 
 pub use language::Language;
 pub use models::{AsrModel, Capabilities, Profile, ProfileInfo, SummaryModel, capabilities};
+pub use process::ToolError;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Exports {

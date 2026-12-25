@@ -8,7 +8,7 @@ mod windows;
 use crate::{
     Event, Language, Meeting, Recorder, SummaryModel,
     assets::SummaryAssets,
-    process::ToolError,
+    process::json_error,
     speech::{Turn, speaker_id},
     text::{contains_deadline, contains_words, is_question, word_count},
 };
@@ -283,17 +283,11 @@ fn low_memory(meminfo: &str) -> bool {
         .is_some_and(|kb| kb < 28 * 1024 * 1024)
 }
 
-/// Read the first JSON value. Errors omit the input, which can quote the meeting.
+/// Read the first JSON value.
 fn parse<T: DeserializeOwned>(output: &[u8]) -> Result<T> {
     let mut stream = serde_json::Deserializer::from_slice(output).into_iter::<T>();
-    stream.next().context("no notes generated")?.map_err(|e| {
-        let reason = match e.classify() {
-            serde_json::error::Category::Data => "unexpected JSON fields or types",
-            serde_json::error::Category::Eof => "incomplete JSON",
-            _ => "invalid JSON",
-        };
-        anyhow::anyhow!("{reason} at line {}, column {}", e.line(), e.column())
-    })
+    let value = stream.next().context("no notes generated")?;
+    value.map_err(|e| json_error(&e))
 }
 
 /// Model output after at most one retry.
@@ -635,11 +629,7 @@ impl<F: Fn(Event)> Recorder<F> {
         let reason = match result {
             Ok(Validation::Valid(corrections)) => return Ok(corrections),
             Ok(Validation::Invalid(e)) => format!("validation failed twice: {e}"),
-            Err(e) => match e.downcast_ref::<ToolError>() {
-                // Its stderr could quote the meeting.
-                Some(error) => format!("{} failed ({})", error.tool, error.status),
-                None => e.to_string(),
-            },
+            Err(e) => e.to_string(),
         };
         self.warn(format!(
             "Correction review failed: {reason}. Keeping all items"

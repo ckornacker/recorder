@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Cancellation, Profile, Settings};
+use crate::{Cancellation, Profile, Settings, ToolError};
 use std::{
     cell::{Cell, RefCell},
     os::unix::process::ExitStatusExt,

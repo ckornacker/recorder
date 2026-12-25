@@ -4,9 +4,9 @@
 
 Start one process per job with `--json` and read stdout line by line. Each line
 is a JSON object whose `event` field names the event, such as
-`{"event":"diarizing"}`. Events carry paths, status and progress. Only an `error`
-message can contain meeting text, because it can include the output of a failed
-tool.
+`{"event":"diarizing"}`. Events carry paths, status and progress, but no
+meeting text. The output of a failed tool can quote the meeting, so it appears
+only without `--json`.
 
 ```sh
 recorder --json --offline -p lightweight -o out meeting.wav

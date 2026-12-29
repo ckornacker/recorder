@@ -597,6 +597,7 @@ dependencies = [
  "dirs",
  "flate2",
  "nix",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

@@ -1,5 +1,10 @@
 use crate::{Event, Recorder};
 use anyhow::{Context, Result, anyhow, ensure};
+#[cfg(target_os = "linux")]
+use rustix::{
+    event::{PollFd, PollFlags, poll},
+    process::{Pid, PidfdFlags, pidfd_open},
+};
 use serde::Deserialize;
 use serde_json::error::Category;
 use std::{
@@ -236,6 +241,10 @@ impl<F: Fn(Event)> Recorder<F> {
             .stderr(stderr.try_clone()?)
             .spawn()
             .with_context(|| format!("starting {tool}"))?;
+        // A pidfd wakes us as soon as the tool exits. The timeout is only
+        // for cancellation. Older kernels and macOS use short sleeps.
+        #[cfg(target_os = "linux")]
+        let exited = pidfd_open(Pid::from_child(&child), PidfdFlags::empty()).ok();
         let status = loop {
             if self.cancel.is_cancelled() {
                 let _ = child.kill();
@@ -245,7 +254,14 @@ impl<F: Fn(Event)> Recorder<F> {
             if let Some(s) = child.try_wait()? {
                 break s;
             }
-            std::thread::sleep(Duration::from_millis(80));
+            #[cfg(target_os = "linux")]
+            if let Some(fd) = &exited {
+                let timeout = Duration::from_millis(80).try_into().unwrap();
+                if poll(&mut [PollFd::new(fd, PollFlags::IN)], Some(&timeout)).is_ok() {
+                    continue;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
         };
         if !status.success() {
             let tail = stderr.metadata()?.len().saturating_sub(1500);
@@ -272,6 +288,22 @@ mod tests {
     use super::*;
     use crate::{Cancellation, Settings};
     use std::cell::Cell;
+
+    #[test]
+    fn cancellation_interrupts_a_running_tool() -> Result<()> {
+        let cancel = Cancellation::default();
+        let recorder = Recorder::new(Settings::new("cache"), cancel.clone(), |_| {});
+        let trigger = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            cancel.cancel();
+        });
+        let error = recorder
+            .execute(Command::new("sleep").arg("3"))
+            .unwrap_err();
+        trigger.join().unwrap();
+        assert_eq!(error.to_string(), "cancelled");
+        Ok(())
+    }
 
     #[test]
     fn prefers_discrete_graphics_and_matches_by_name_across_engines() -> Result<()> {

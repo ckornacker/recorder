@@ -7,7 +7,7 @@ use std::{
     collections::HashMap,
     env,
     fs::{self, File},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -24,6 +24,42 @@ pub(crate) struct Asset {
     url: String,
     pub size: u64,
     sha256: String,
+    unpacked: Option<Unpacked>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Unpacked {
+    size: u64,
+    blake3: String,
+}
+
+impl Unpacked {
+    /// Hash the private copy, never a path that can change before copying.
+    fn verified(&self, file: &mut File) -> Result<bool> {
+        if file.metadata()?.len() != self.size {
+            return Ok(false);
+        }
+        file.rewind()?;
+        let hash = blake3::Hasher::new().update_reader(file)?.finalize();
+        Ok(hash == blake3::Hash::from_hex(&self.blake3)?)
+    }
+
+    fn restore(&self, cached: &Path, out: &mut File) -> Result<bool> {
+        let m = cached.symlink_metadata()?;
+        if !m.is_file() || m.len() != self.size {
+            return Ok(false);
+        }
+        io::copy(&mut File::open(cached)?.take(self.size), out)?;
+        self.verified(out)
+    }
+
+    fn save(cache: &Path, cached: &Path, out: &mut File) -> Result<()> {
+        let mut temp = tempfile::NamedTempFile::new_in(cache)?;
+        out.rewind()?;
+        io::copy(out, temp.as_file_mut())?;
+        temp.persist(cached)?;
+        Ok(())
+    }
 }
 
 impl Asset {
@@ -139,14 +175,6 @@ fn runtime_keys() -> Result<RuntimeKeys> {
     }
 }
 
-fn unpack_speech(archive: PathBuf, speech: PathBuf) -> Result<PathBuf> {
-    let mut zip = zip::ZipArchive::new(File::open(archive)?)?;
-    let mut out = File::create_new(&speech)?;
-    io::copy(&mut zip.by_name("speech")?, &mut out)?;
-    out.set_permissions(fs::Permissions::from_mode(0o700))?;
-    Ok(speech)
-}
-
 fn unpack_program(archive: PathBuf, dir: &Path, binary: &str) -> Result<PathBuf> {
     tar::Archive::new(flate2::read::GzDecoder::new(File::open(archive)?)).unpack(dir)?;
     let program = dir.join(binary);
@@ -190,6 +218,32 @@ impl<F: Fn(Event)> Recorder<F> {
         Ok((cache, lock, runtime))
     }
 
+    /// Keep a non-executable copy of the ZIP member. Only the verified
+    /// per-job copy receives execute permission, including on cache hits.
+    fn speech_program(&self, cache: &Path, asset: &Asset, speech: PathBuf) -> Result<PathBuf> {
+        self.cancel.check()?;
+        let pin = asset
+            .unpacked
+            .as_ref()
+            .context("missing speech runtime pin")?;
+        let name = format!("{}.unpacked", asset.filename());
+        let cached = cache.join(&name);
+        let mut out = File::create_new(&speech)?;
+        self.emit(Event::Verifying { file: name });
+        if !pin.restore(&cached, &mut out).unwrap_or(false) {
+            let archive = self.fetch(cache, asset)?;
+            let mut zip = zip::ZipArchive::new(File::open(archive)?)?;
+            out.set_len(0)?;
+            out.rewind()?;
+            io::copy(&mut zip.by_name("speech")?, &mut out)?;
+            ensure!(pin.verified(&mut out)?, "invalid unpacked speech runtime");
+            // Running from a verified archive also works when space is tight.
+            let _ = Unpacked::save(cache, &cached, &mut out);
+        }
+        out.set_permissions(fs::Permissions::from_mode(0o700))?;
+        Ok(speech)
+    }
+
     pub(crate) fn speech_assets(&self) -> Result<SpeechAssets> {
         self.cancel.check()?;
         self.emit(Event::Preparing {
@@ -198,10 +252,17 @@ impl<F: Fn(Event)> Recorder<F> {
         let keys = runtime_keys()?;
         let (cache, _lock, runtime) = self.open_cache()?;
         let get = |key: &str| self.fetch(&cache, &MANIFEST[key]);
-        let speech = unpack_speech(get(keys.speech)?, runtime.path().join("speech"))?;
+        let speech = self.speech_program(
+            &cache,
+            &MANIFEST[keys.speech],
+            runtime.path().join("speech"),
+        )?;
         let vulkan = self.optional_vulkan(|| {
-            let program =
-                unpack_speech(get("speech-vulkan")?, runtime.path().join("speech-vulkan"))?;
+            let program = self.speech_program(
+                &cache,
+                &MANIFEST["speech-vulkan"],
+                runtime.path().join("speech-vulkan"),
+            )?;
             self.speech_gpu(program)
         })?;
 
@@ -460,6 +521,7 @@ mod tests {
             url: "https://example.invalid/test.gguf".into(),
             size: 3,
             sha256: format!("{:x}", Sha256::digest(b"abc")),
+            unpacked: None,
         };
         let path = cache.join(item.filename());
         fs::write(&path, "abc").unwrap();
@@ -471,10 +533,49 @@ mod tests {
     }
 
     #[test]
+    fn speech_cache_checks_private_bytes_and_repairs_damage_offline() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cache = tmp.path();
+        let archive = cache.join("runtime.zip");
+        let cached = cache.join("runtime.zip.unpacked");
+        let mut zip = zip::ZipWriter::new(File::create(&archive)?);
+        zip.start_file("speech", zip::write::SimpleFileOptions::default())?;
+        zip.write_all(b"abc")?;
+        zip.finish()?;
+        let asset = Asset {
+            url: "https://example.invalid/runtime.zip".into(),
+            size: archive.metadata()?.len(),
+            sha256: format!("{:x}", Sha256::digest(fs::read(&archive)?)),
+            unpacked: Some(Unpacked {
+                size: 3,
+                blake3: blake3::hash(b"abc").to_string(),
+            }),
+        };
+        let recorder = recorder(cache, Profile::Lightweight, true);
+        let load = |name| recorder.speech_program(cache, &asset, cache.join(name));
+        let first = load("first")?;
+        assert_eq!(first.metadata()?.mode() & 0o777, 0o700);
+        assert_eq!(cached.metadata()?.mode() & 0o777, 0o600);
+        fs::write(&cached, "xyz")?;
+        assert_eq!(fs::read(first)?, b"abc");
+        assert_eq!(fs::read(load("repaired")?)?, b"abc");
+        fs::remove_file(archive)?;
+        assert_eq!(fs::read(load("warm")?)?, b"abc");
+        fs::write(&cached, "xyz")?;
+        assert!(load("invalid").is_err());
+        assert_eq!(cache.join("invalid").metadata()?.mode() & 0o111, 0);
+        Ok(())
+    }
+
+    #[test]
     fn manifest_pins_https_downloads_by_digest() {
         for asset in MANIFEST.values() {
             assert!(asset.url.starts_with("https://"));
             assert_eq!(asset.sha256.len(), 64);
+        }
+        for key in ["speech-linux", "speech-vulkan", "speech-macos"] {
+            let pin = MANIFEST[key].unpacked.as_ref().unwrap();
+            assert!(pin.size > 0 && blake3::Hash::from_hex(&pin.blake3).is_ok());
         }
     }
 

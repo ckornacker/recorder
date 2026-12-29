@@ -118,7 +118,7 @@ Override either model with `--asr-model` or `--summary-model`. An explicit notes
 
 ### Downloads and acceleration
 
-Models come from Hugging Face. The [speech.cpp](https://github.com/nyosegawa/speech.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) and, for Whisper, [CrispASR](https://github.com/CrispStrobe/CrispASR) runtimes come from GitHub. [assets.json](assets.json) pins every file by size and SHA-256. Interrupted downloads resume. Meeting content is never uploaded.
+Models come from Hugging Face. The [speech.cpp](https://github.com/nyosegawa/speech.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) and, for Whisper, [CrispASR](https://github.com/CrispStrobe/CrispASR) runtimes come from GitHub. Recorder resumes interrupted downloads and verifies downloaded and cached files against [assets.json](assets.json). Meeting content is never uploaded.
 
 Files are cached in `~/.cache/recorder` on Linux and `~/Library/Caches/recorder` on macOS. Change this with `--cache-dir`.
 

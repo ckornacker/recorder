@@ -4,6 +4,14 @@ case "$1" in
   asr)
     for file do
       case "$file" in
+        limit.wav)
+          case " $* " in
+            *" --max-speech-duration-s 35 --speech-pad-ms 600 "*)
+              echo '{"file":"limit.wav","stop":"limit","text":"Partial"}'
+              exit 3 ;;
+            *" --max-speech-duration-s 25 "*)
+              echo '{"file":"limit.wav","stop":"complete","text":"Recovered"}' ;;
+          esac ;;
         mic.wav) echo '{"file":"mic.wav","stop":"complete","text":"A B C D","tokens":[
           {"start":1,"end":2,"text":"A"},{"start":3,"end":4,"text":" B"},
           {"start":5,"end":6,"text":" C"},{"start":7,"end":8,"text":" D"}]}' ;;

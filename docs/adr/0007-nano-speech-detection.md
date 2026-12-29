@@ -11,11 +11,10 @@ the detector has already discarded.
 
 ## Decision
 
-Pass `--threshold 0.05` to [speech.cpp recognition](../../src/speech.rs) when
-the [selected model](../../src/models.rs) is Cohere Nano Q8. This includes
-`--asr-model cohere2-nano`. Keep the 25-second maximum per speech region,
-native timestamps and full-track diarization.
-[ADR 0008](0008-cohere-q8-detection.md) extends the decision to full Q8.
+Use a [Silero threshold of 0.05](../../src/speech.rs) for Cohere Nano Q8.
+Keep native timestamps and whole-track diarization. [ADR 0008](0008-cohere-q8-detection.md)
+extends the threshold to full Q8. [ADR 0015](0015-cohere-context.md)
+covers region length and padding.
 
 ## Evidence
 

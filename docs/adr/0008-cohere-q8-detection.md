@@ -10,9 +10,9 @@ Q8 uses the same detector.
 
 ## Decision
 
-Use Silero's 0.05 threshold for full Cohere Transcribe 2 Q8, including
-`--asr-model cohere2`. Keep the 25-second speech limit and continuous
-diarization. Leave F16 (`cohere2-f16`) at 0.50 until tested separately.
+Use Silero's 0.05 threshold for full Cohere Transcribe 2 Q8. Keep
+continuous diarization and the [same region settings as Nano](0015-cohere-context.md).
+Leave F16 at the default 0.50 until tested separately.
 
 ## Evidence
 

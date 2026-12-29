@@ -19,3 +19,4 @@ The decisions behind Recorder's current behavior.
 | 0012 | [Use Qwen4 35B-A3B in High Accuracy](0012-qwen4-high-accuracy.md) |
 | 0013 | [Identify speakers on a shared microphone](0013-shared-microphone.md) |
 | 0014 | [Support the languages shared by all models](0014-shared-languages.md) |
+| 0015 | [Keep more context around speech for Cohere Q8](0015-cohere-context.md) |

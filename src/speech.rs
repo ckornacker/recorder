@@ -1,6 +1,6 @@
 //! Timed transcription and speaker turns.
 use crate::{
-    AsrModel, Event, Language, Meeting, Recorder, Track,
+    AsrModel, Event, Language, Meeting, Recorder, ToolError, Track,
     assets::{SpeechAssets, WhisperRuntime},
     process::json_error,
 };
@@ -200,27 +200,48 @@ impl<F: Fn(Event)> Recorder<F> {
         files: &[&Path],
         language: Language,
     ) -> Result<Vec<Passage>> {
-        let mut command = Command::new(&assets.speech);
-        command
-            .arg("asr")
-            .arg(&assets.asr)
-            .arg("--vad")
-            .arg(&assets.vad)
-            .args(vad_args(self.settings.asr()))
-            .args([
-                "--max-speech-duration-s",
-                "25",
-                "--timestamps",
-                "--transcript-mode",
-                "verbatim",
-                "--format",
-                "json",
-                "--language",
-                language.code(),
-            ])
-            .args(files);
-        let mut gpu = assets.vulkan.as_ref();
-        let out = self.inference(command, &mut gpu)?;
+        let model = self.settings.asr();
+        let run = |extended: bool| {
+            let mut command = Command::new(&assets.speech);
+            command
+                .arg("asr")
+                .arg(&assets.asr)
+                .arg("--vad")
+                .arg(&assets.vad)
+                .args(vad_args(model));
+            if extended {
+                command.args(["--max-speech-duration-s", "35", "--speech-pad-ms", "600"]);
+            } else {
+                command.args(["--max-speech-duration-s", "25"]);
+            }
+            command
+                .args([
+                    "--timestamps",
+                    "--transcript-mode",
+                    "verbatim",
+                    "--format",
+                    "json",
+                    "--language",
+                    language.code(),
+                ])
+                .args(files);
+            self.inference(command, &mut assets.vulkan.as_ref())
+        };
+        let extended = matches!(model, AsrModel::Cohere2Nano | AsrModel::Cohere2);
+        // speech.cpp exits with 3 if any region reached the output limit.
+        // Retry with the previous boundaries to recover the full text.
+        let out = match run(extended) {
+            Err(e)
+                if extended
+                    && e.downcast_ref::<ToolError>()
+                        .is_some_and(|e| e.status.code() == Some(3)) =>
+            {
+                self.cancel.check()?;
+                self.warn("Speech output limit reached. Retrying with shorter regions");
+                run(false)?
+            }
+            result => result?,
+        };
         read_recognitions(&out, files)?
             .into_iter()
             .map(|r| self.passage(r))
@@ -478,6 +499,35 @@ mod tests {
                     assert_eq!(result.turns[1].speaker, None);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn output_limit_discards_partial_text_and_retries_with_shorter_regions() {
+        let assets = SpeechAssets::stub(Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/speech.sh"
+        )));
+        for model in [
+            AsrModel::Cohere2,
+            AsrModel::Cohere2Nano,
+            AsrModel::Cohere2F16,
+        ] {
+            let retried = Cell::new(false);
+            let mut settings = Settings::new("cache");
+            settings.asr_model = Some(model);
+            let recorder = Recorder::new(settings, Cancellation::default(), |event| {
+                if let Event::Warning { message } = event
+                    && message.contains("output limit")
+                {
+                    assert!(!retried.replace(true));
+                }
+            });
+            let tracks = recorder
+                .cohere(&assets, &[Path::new("limit.wav")], Language::Auto)
+                .unwrap();
+            assert!(matches!(&tracks[..], [Passage::Untimed(text)] if text == "Recovered"));
+            assert_eq!(retried.get(), model != AsrModel::Cohere2F16);
         }
     }
 

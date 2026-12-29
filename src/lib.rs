@@ -35,6 +35,7 @@ mod pipewire;
 mod process;
 mod speech;
 mod text;
+mod wav;
 
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;

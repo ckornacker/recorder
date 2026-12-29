@@ -159,6 +159,13 @@ fn whisper_words(json: &[u8]) -> Result<Vec<Word>> {
 }
 
 impl<F: Fn(Event)> Recorder<F> {
+    fn no_speech(&self, track: Option<Track>) {
+        self.warn(match track {
+            Some(track) => format!("No speech detected on the {track} track"),
+            None => "No speech detected".into(),
+        });
+    }
+
     pub(crate) fn transcribe(
         &self,
         assets: &SpeechAssets,
@@ -167,18 +174,28 @@ impl<F: Fn(Event)> Recorder<F> {
         job: &Meeting,
         work: &Path,
     ) -> Result<Transcription> {
-        let tracks = match system {
+        let mut tracks = match system {
             Some(system) => vec![(wav, Some(Track::Mic)), (system, Some(Track::System))],
             None => vec![(wav, None)],
         };
-        // One process loads the model once and recognizes each file separately.
+        let track_count = tracks.len();
         for &(_, track) in &tracks {
             self.emit(Event::Transcribing { track });
         }
+        tracks.retain(|&(file, track)| {
+            let silent = crate::wav::silent(file, &self.cancel).unwrap_or(false);
+            if silent {
+                self.no_speech(track);
+            }
+            !silent
+        });
+        self.cancel.check()?;
+        // One process loads the model once and recognizes each file separately.
         let files: Vec<_> = tracks.iter().map(|&(file, _)| file).collect();
         let results = match &assets.whisper {
+            _ if files.is_empty() => Vec::new(),
             Some(runtime) => self.whisper(assets, runtime, &files, job.language, work)?,
-            None => self.cohere(assets, &files, job.language)?,
+            None => self.cohere(assets, &files, job.language, system.is_none())?,
         };
         let shared_mic = system.is_some() && job.shared_mic;
         let mut turns = vec![];
@@ -187,10 +204,7 @@ impl<F: Fn(Event)> Recorder<F> {
             let personal_mic = track == Some(Track::Mic) && !shared_mic;
             let track_turns = match passage {
                 Passage::Timed(words, _) if words.is_empty() => {
-                    self.warn(match track {
-                        Some(track) => format!("No speech detected on the {track} track"),
-                        None => "No speech detected".into(),
-                    });
+                    self.no_speech(track);
                     continue;
                 }
                 Passage::Timed(words, _) if personal_mic => join(&words, None),
@@ -220,7 +234,7 @@ impl<F: Fn(Event)> Recorder<F> {
         }
         Ok(Transcription {
             turns: order_turns(turns, shared_mic),
-            speech_on_all_tracks: recognized_tracks == files.len(),
+            speech_on_all_tracks: recognized_tracks == track_count,
         })
     }
 
@@ -229,6 +243,7 @@ impl<F: Fn(Event)> Recorder<F> {
         assets: &SpeechAssets,
         files: &[&Path],
         language: Language,
+        single_track: bool,
     ) -> Result<Vec<Passage>> {
         let model = self.settings.asr();
         let output_limit = |e: &anyhow::Error| {
@@ -263,7 +278,7 @@ impl<F: Fn(Event)> Recorder<F> {
             // diarizer for a personal mic. If both models don't fit together,
             // each can still run separately on the GPU with its own CPU retry.
             if extended
-                && files.len() == 1
+                && single_track
                 && let Some(gpu) = &assets.vulkan
             {
                 let mut joint = gpu.command(&command);
@@ -571,6 +586,42 @@ mod tests {
     }
 
     #[test]
+    fn digital_silence_skips_inference_and_keeps_track_identity_and_audio() -> Result<()> {
+        let mut assets = SpeechAssets::stub(Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/speech.sh"
+        )));
+        let work = assets.speech.parent().unwrap().to_owned();
+        let empty = work.join("zeros.wav");
+        let mut data = crate::wav::wav_header(32000).to_vec();
+        data.resize(data.len() + 32000, 0);
+        fs::write(&empty, &data)?;
+        let warnings = Cell::new(0);
+        let recorder = Recorder::new(Settings::new(&work), Cancellation::default(), |event| {
+            if matches!(event, Event::Warning { .. }) {
+                warnings.set(warnings.get() + 1);
+            }
+        });
+        let job = Meeting::default();
+        let mic = recorder.transcribe(&assets, Path::new("mic.wav"), Some(&empty), &job, &work)?;
+        assert!(mic.turns.iter().all(|turn| turn.speaker == Some(0)));
+        assert!(!mic.turns.is_empty() && !mic.speech_on_all_tracks);
+        let playback =
+            recorder.transcribe(&assets, &empty, Some(Path::new("system.wav")), &job, &work)?;
+        assert!(!playback.turns.is_empty() && !playback.speech_on_all_tracks);
+        assert_eq!(
+            fs::read_to_string(assets.speech.with_extension("calls"))?,
+            "system.wav\n"
+        );
+        assets.speech = work.join("missing");
+        let silent = recorder.transcribe(&assets, &empty, None, &job, &work)?;
+        assert!(silent.turns.is_empty() && !silent.speech_on_all_tracks);
+        assert_eq!(warnings.get(), 3);
+        assert_eq!(fs::read(empty)?, data);
+        Ok(())
+    }
+
+    #[test]
     fn retention_counts_speech_on_each_track_even_without_attribution() {
         for shared in [false, true] {
             let mic_call = if shared { "mic.wav\n" } else { "" };
@@ -619,7 +670,7 @@ mod tests {
                 }
             });
             let tracks = recorder
-                .cohere(&assets, &[Path::new("limit.wav")], Language::Auto)
+                .cohere(&assets, &[Path::new("limit.wav")], Language::Auto, true)
                 .unwrap();
             assert!(matches!(&tracks[..], [Passage::Untimed(text)] if text == "Recovered"));
             assert_eq!(retried.get(), model != AsrModel::Cohere2F16);

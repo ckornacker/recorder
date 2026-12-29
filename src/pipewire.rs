@@ -1,4 +1,5 @@
 //! Linux capture through the PipeWire command-line tools.
+use crate::wav::{BYTES_PER_SECOND, HEADER, MAX_BYTES, RATE, wav_header};
 use crate::{AudioDevice, CaptureOptions, DeviceKind, Event, Recorder, StopRecording, Tracks};
 use anyhow::{Context, Result, ensure};
 use nix::{
@@ -21,11 +22,6 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const RATE: u32 = 16_000;
-const BYTES_PER_SECOND: u64 = 2 * RATE as u64;
-const HEADER: u64 = 44;
-/// Largest whole number of samples that a WAV header can describe.
-const MAX_BYTES: u64 = (u32::MAX as u64 - 36) & !1;
 const TICK: Duration = Duration::from_millis(10);
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_SKEW: Duration = Duration::from_millis(500);
@@ -97,20 +93,6 @@ fn device(graph: &[Value], target: Option<&str>, kind: DeviceKind) -> Result<Aud
 /// Bytes of 16-bit mono PCM in `duration`, rounded down to whole samples.
 fn pcm_bytes(duration: Duration) -> u64 {
     (duration.as_nanos() * RATE as u128 / 1_000_000_000 * 2).min(u64::MAX as u128) as u64
-}
-
-fn wav_header(bytes: u32) -> [u8; 44] {
-    let mut h = *b"RIFF....WAVEfmt ....................data....";
-    h[4..8].copy_from_slice(&(bytes + 36).to_le_bytes());
-    h[16..20].copy_from_slice(&16u32.to_le_bytes());
-    h[20..22].copy_from_slice(&1u16.to_le_bytes()); // PCM
-    h[22..24].copy_from_slice(&1u16.to_le_bytes()); // mono
-    h[24..28].copy_from_slice(&RATE.to_le_bytes());
-    h[28..32].copy_from_slice(&(RATE * 2).to_le_bytes());
-    h[32..34].copy_from_slice(&2u16.to_le_bytes());
-    h[34..36].copy_from_slice(&16u16.to_le_bytes());
-    h[40..44].copy_from_slice(&bytes.to_le_bytes());
-    h
 }
 
 /// A running `pw-record` and the WAV file it fills.

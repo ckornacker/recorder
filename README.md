@@ -64,7 +64,11 @@ Devices are fixed at the start. If you move a call to another output, its sound 
 
 ### Recorded audio
 
-The two tracks, `mic.wav` and `system.wav`, use about 230 MB per hour. After a successful export Recorder deletes them, unless you pass `--keep-audio`, a track has no recognized speech or part of the notes is missing. They also remain after a failure or cancellation, so you can process them again.
+The two tracks, `mic.wav` and `system.wav`, use about 230 MB per hour. Recorder skips digitally silent tracks in its native WAV format.
+
+Recorder normally deletes both tracks after a successful export. It keeps them if you use `--keep-audio`, if either track has no recognized speech, or if part of the notes is missing.
+
+If processing fails or you cancel it, Recorder keeps the audio. To retry, choose a new output directory.
 
 ```sh
 ./target/release/recorder notes/standup/mic.wav --system-audio notes/standup/system.wav \

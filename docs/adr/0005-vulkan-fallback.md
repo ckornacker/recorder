@@ -4,27 +4,24 @@
 
 ## Context
 
-Linux machines may have multiple GPUs, limited device memory or no usable GPU.
+Linux machines can have several GPUs, limited video memory or no usable GPU.
 The [inference engines](0004-inference-runtimes.md) can assign different
-device numbers to the same adapter. Hard-coding a device index can silently
-put notes on a different GPU.
+device numbers to the same adapter.
 
 ## Decision
 
-Use Vulkan across GPU vendors. [Device selection](../../src/process.rs)
-prefers a discrete GPU and matches its description in llama.cpp. Keep the
-CPU runtimes available. If Vulkan is unavailable, use CPU. If a Vulkan command
-fails, check for cancellation and retry that command once on CPU. A notes writer
-or reviewer then stays on CPU for its remaining calls. The other role and each
-speech command still try the original device first. A speech model that exceeds
-GPU memory says little about whether the much smaller diarizer or a partially
-offloaded writer can run.
+Use Vulkan across GPU vendors. [Prefer a discrete GPU](../../src/process.rs)
+and match it by description in llama.cpp. Fall back to the CPU independently
+for each speech stage and notes role. A GPU that cannot fit the recognizer
+may still run the smaller diarizer.
 
-The CLI and [GNOME preferences](../../README.md#gnome-shell-top-bar) both
-offer a CPU-only mode that skips Vulkan discovery and downloads.
+For a single track with Cohere Q8, run recognition and whole-track
+diarization in one Vulkan process. If that fails, try the stages separately.
+Keep them separate for [paired audio](0002-separate-tracks.md) so a personal
+microphone needs no diarizer.
 
 ## Consequences
 
-Existing CPU-only caches work offline. Accelerated setups need additional
-archives, and a failed GPU attempt can delay completion. This keeps a single
-Linux acceleration path without requiring a vendor-specific runtime such as CUDA.
+The combined pass saves a process startup but needs room for both models on the GPU.
+A failed GPU attempt costs time. CPU-only mode skips GPU detection and
+Vulkan downloads, so existing CPU caches still work offline.

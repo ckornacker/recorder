@@ -1,7 +1,21 @@
 #!/bin/sh
 # Stands in for speech.cpp. Logs the file of each diarization to "$0.calls".
 case "$1" in
+  devices)
+    echo '{"devices":[{"name":"Vulkan0","description":"Test","kind":"gpu"}]}' ;;
   asr)
+    case " $* " in
+      *" --diarize "*)
+        case " $* " in
+          *" combined.wav "*)
+            echo '{"file":"combined.wav","stop":"complete","text":"A B","tokens":[
+              {"start":1,"end":2,"text":"A"},{"start":3,"end":4,"text":" B"}],
+              "regions":[{"speakers":[{"start":1,"end":2,"speaker":3}]},
+                         {"speakers":[{"start":3,"end":4,"speaker":0}]}]}'
+            exit 0 ;;
+          *) exit 1 ;;
+        esac ;;
+    esac
     for file do
       case "$file" in
         limit.wav)

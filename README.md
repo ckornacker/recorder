@@ -105,7 +105,7 @@ Rerun the installer after updates. To uninstall, run `gnome-extensions uninstall
 | `recommended` (default) | Cohere Transcribe 2 Q8 | Gemma 4 E4B IT | Qwen3.5 9B | 13.06 GB |
 | `high-accuracy` | Cohere Transcribe 2 F16 | Qwen4 35B-A3B | Same model | 39.60 GB |
 
-All profiles use Silero VAD and Nemotron 3 Diarization. The GNOME extension starts with `lightweight`. Models run one after another, so they do not need to fit in memory together.
+All profiles use Silero VAD and Nemotron 3 Diarization. The GNOME extension starts with `lightweight`. Recorder releases the speech models before loading the notes models.
 
 **The notes model in `high-accuracy` is experimental.** Its quality and speed have not been evaluated with Recorder. It needs [about 24 GB of memory](docs/adr/0012-qwen4-high-accuracy.md).
 

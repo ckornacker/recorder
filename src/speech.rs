@@ -26,10 +26,18 @@ struct Recognition {
     tokens: Vec<Word>,
     #[serde(default)]
     segments: Vec<Word>,
+    regions: Option<Vec<Region>>,
+}
+
+/// With --diarize speech.cpp clips whole-track speaker intervals to
+/// each recognized region. Times still refer to the original recording.
+#[derive(Deserialize)]
+struct Region {
+    speakers: Vec<Interval>,
 }
 
 enum Passage {
-    Timed(Vec<Word>),
+    Timed(Vec<Word>, Option<Vec<Region>>),
     Untimed(String),
 }
 
@@ -43,6 +51,21 @@ struct Word {
 #[derive(Deserialize)]
 struct Diarization {
     segments: Vec<Interval>,
+}
+
+impl Diarization {
+    fn validated(mut self) -> Result<Vec<Interval>> {
+        self.segments.sort_by(|a, b| a.start.total_cmp(&b.start));
+        ensure!(
+            self.segments
+                .iter()
+                .all(|s| usize::from(s.speaker) < MAX_SPEAKERS
+                    && s.start >= 0.0
+                    && s.end >= s.start),
+            "invalid diarization intervals"
+        );
+        Ok(self.segments)
+    }
 }
 
 /// Activity of one voice. Speakers count from 0.
@@ -163,16 +186,23 @@ impl<F: Fn(Event)> Recorder<F> {
         for ((file, track), passage) in tracks.into_iter().zip(results) {
             let personal_mic = track == Some(Track::Mic) && !shared_mic;
             let track_turns = match passage {
-                Passage::Timed(words) if words.is_empty() => {
+                Passage::Timed(words, _) if words.is_empty() => {
                     self.warn(match track {
                         Some(track) => format!("No speech detected on the {track} track"),
                         None => "No speech detected".into(),
                     });
                     continue;
                 }
-                Passage::Timed(words) if personal_mic => join(&words, None),
-                Passage::Timed(words) => {
-                    let intervals = self.diarize(assets, file)?;
+                Passage::Timed(words, _) if personal_mic => join(&words, None),
+                Passage::Timed(words, regions) => {
+                    self.emit(Event::Diarizing);
+                    let diar = match regions {
+                        Some(regions) => Diarization {
+                            segments: regions.into_iter().flat_map(|r| r.speakers).collect(),
+                        },
+                        None => self.diarize(assets, file)?,
+                    };
+                    let intervals = diar.validated()?;
                     join(&words, Some(&intervals))
                 }
                 Passage::Untimed(text) => vec![Turn {
@@ -201,6 +231,10 @@ impl<F: Fn(Event)> Recorder<F> {
         language: Language,
     ) -> Result<Vec<Passage>> {
         let model = self.settings.asr();
+        let output_limit = |e: &anyhow::Error| {
+            e.downcast_ref::<ToolError>()
+                .is_some_and(|e| e.status.code() == Some(3))
+        };
         let run = |extended: bool| {
             let mut command = Command::new(&assets.speech);
             command
@@ -225,17 +259,31 @@ impl<F: Fn(Event)> Recorder<F> {
                     language.code(),
                 ])
                 .args(files);
+            // Share one Vulkan startup for single-track Q8. Never load a
+            // diarizer for a personal mic. If both models don't fit together,
+            // each can still run separately on the GPU with its own CPU retry.
+            if extended
+                && files.len() == 1
+                && let Some(gpu) = &assets.vulkan
+            {
+                let mut joint = gpu.command(&command);
+                joint.arg("--diarize").arg(&assets.diarizer);
+                match self.run_inference(joint) {
+                    Ok(out) => return Ok(out),
+                    Err(e) if output_limit(&e) => return Err(e),
+                    Err(_) => {
+                        self.cancel.check()?;
+                        self.warn("Combined speech processing failed. Retrying in separate steps");
+                    }
+                }
+            }
             self.inference(command, &mut assets.vulkan.as_ref())
         };
         let extended = matches!(model, AsrModel::Cohere2Nano | AsrModel::Cohere2);
         // speech.cpp exits with 3 if any region reached the output limit.
         // Retry with the previous boundaries to recover the full text.
         let out = match run(extended) {
-            Err(e)
-                if extended
-                    && e.downcast_ref::<ToolError>()
-                        .is_some_and(|e| e.status.code() == Some(3)) =>
-            {
+            Err(e) if extended && output_limit(&e) => {
                 self.cancel.check()?;
                 self.warn("Speech output limit reached. Retrying with shorter regions");
                 run(false)?
@@ -256,17 +304,17 @@ impl<F: Fn(Event)> Recorder<F> {
             result.stop
         );
         if result.text.trim().is_empty() {
-            return Ok(Passage::Timed(vec![]));
+            return Ok(Passage::Timed(vec![], None));
         }
         let complete = |words: &[Word]| {
             let text: String = words.iter().map(|w| w.text.as_str()).collect();
             text.split_whitespace().eq(result.text.split_whitespace())
         };
         if complete(&result.tokens) {
-            Ok(Passage::Timed(result.tokens))
+            Ok(Passage::Timed(result.tokens, result.regions))
         } else if complete(&result.segments) {
             self.warn("Using sentence timing because word timing is incomplete");
-            Ok(Passage::Timed(result.segments))
+            Ok(Passage::Timed(result.segments, result.regions))
         } else {
             self.warn("Missing timing. Keeping text without guessing timestamps");
             Ok(Passage::Untimed(result.text))
@@ -311,14 +359,13 @@ impl<F: Fn(Event)> Recorder<F> {
             .map(|path| {
                 let json =
                     fs::read(path.with_extension("json")).context("missing Whisper track")?;
-                Ok(Passage::Timed(whisper_words(&json)?))
+                Ok(Passage::Timed(whisper_words(&json)?, None))
             })
             .collect()
     }
 
     /// Diarize a whole track in one pass to keep speaker numbers across pauses.
-    fn diarize(&self, assets: &SpeechAssets, wav: &Path) -> Result<Vec<Interval>> {
-        self.emit(Event::Diarizing);
+    fn diarize(&self, assets: &SpeechAssets, wav: &Path) -> Result<Diarization> {
         let mut command = Command::new(&assets.speech);
         command
             .arg("diarize")
@@ -326,18 +373,8 @@ impl<F: Fn(Event)> Recorder<F> {
             .args(["--format", "json"])
             .arg(wav);
         let mut gpu = assets.vulkan.as_ref();
-        let mut diar: Diarization = serde_json::from_slice(&self.inference(command, &mut gpu)?)
-            .context("reading speech.cpp diarization output")?;
-        diar.segments.sort_by(|a, b| a.start.total_cmp(&b.start));
-        ensure!(
-            diar.segments
-                .iter()
-                .all(|s| usize::from(s.speaker) < MAX_SPEAKERS
-                    && s.start >= 0.0
-                    && s.end >= s.start),
-            "invalid diarization intervals"
-        );
-        Ok(diar.segments)
+        serde_json::from_slice(&self.inference(command, &mut gpu)?)
+            .context("reading speech.cpp diarization output")
     }
 }
 
@@ -456,6 +493,64 @@ mod tests {
         let calls = fs::read_to_string(assets.speech.with_extension("calls")).unwrap_or_default();
         assert_eq!(events.get(), calls.lines().count());
         (result, calls)
+    }
+
+    #[test]
+    fn combined_gpu_pass_uses_word_times_and_falls_back_to_separate_steps() -> Result<()> {
+        let mut assets = SpeechAssets::stub(Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/speech.sh"
+        )));
+        let work = assets.speech.parent().unwrap();
+        let warnings = Cell::new(0);
+        let events = Cell::new(0);
+        let recorder =
+            Recorder::new(
+                Settings::new(work),
+                Cancellation::default(),
+                |event| match event {
+                    Event::Diarizing => events.set(events.get() + 1),
+                    Event::Warning { .. } => warnings.set(warnings.get() + 1),
+                    _ => {}
+                },
+            );
+        assets.vulkan = recorder.speech_gpu(assets.speech.clone())?;
+        let run = |wav: &str, system| {
+            recorder.transcribe(&assets, Path::new(wav), system, &Meeting::default(), work)
+        };
+        let calls = assets.speech.with_extension("calls");
+        let combined = run("combined.wav", None)?;
+        assert_eq!(combined.turns.len(), 2);
+        assert_eq!(combined.turns[0].speaker, Some(4));
+        assert_eq!(combined.turns[1].speaker, Some(1));
+        assert_eq!(combined.turns[1].start, Some(3.0));
+        assert!(!calls.exists());
+        assert_eq!(events.get(), 1);
+        run("mic.wav", Some(Path::new("system.wav")))?;
+        assert_eq!(warnings.get(), 0);
+        let retried = run("mic.wav", None)?;
+        assert_eq!(retried.turns[2].speaker, Some(8));
+        assert_eq!(warnings.get(), 1);
+        assert_eq!(events.get(), 3);
+        assert_eq!(fs::read_to_string(calls)?, "system.wav\nmic.wav\n");
+        Ok(())
+    }
+
+    #[test]
+    fn both_diarization_paths_reject_invalid_intervals() {
+        for segment in [
+            interval(0., 1., 8),
+            interval(-1., 0., 1),
+            interval(2., 1., 0),
+        ] {
+            assert!(
+                Diarization {
+                    segments: vec![segment]
+                }
+                .validated()
+                .is_err()
+            );
+        }
     }
 
     #[test]

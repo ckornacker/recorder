@@ -29,7 +29,7 @@ because both devices must deliver audio first.
 | `download` | `file`, `bytes`, `total` | Download progress |
 | `vulkan` | `device` | GPU selected for the next step |
 | `transcribing` | `track` for paired audio | `mic` or `system`. Both tracks run as one step. |
-| `diarizing` | | Identifying speakers, once per track that needs it |
+| `diarizing` | | Assigning speakers, once per track that needs it. In a combined Vulkan pass, speaker detection already ran during `transcribing`. |
 | `transcript` | `path`, `turns` | Transcript saved |
 | `summarizing` | `part`, `total` | Progress across notes steps |
 | `warning` | `message` | The job continues |

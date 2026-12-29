@@ -24,6 +24,14 @@ pub(crate) struct Vulkan {
 }
 
 impl Vulkan {
+    pub fn command(&self, original: &Command) -> Command {
+        let mut cmd = Command::new(&self.program);
+        cmd.args(original.get_args())
+            .arg("--device")
+            .arg(&self.device);
+        cmd
+    }
+
     /// CrispASR takes the numeric ggml Vulkan index, e.g. 1 for Vulkan1.
     pub fn for_whisper(&self, program: PathBuf) -> Result<Self> {
         let index = self
@@ -191,21 +199,9 @@ impl<F: Fn(Event)> Recorder<F> {
 
     /// Run a command on the GPU if one is selected, retrying once on the CPU.
     /// A failure clears `vulkan`, so the caller's stage stays on the CPU.
-    pub(crate) fn inference(
-        &self,
-        mut cmd: Command,
-        vulkan: &mut Option<&Vulkan>,
-    ) -> Result<Vec<u8>> {
-        if let Some(threads) = self.settings.threads {
-            cmd.arg("--threads").arg(threads.to_string());
-        }
+    pub(crate) fn inference(&self, cmd: Command, vulkan: &mut Option<&Vulkan>) -> Result<Vec<u8>> {
         if let Some(gpu) = vulkan {
-            let mut accelerated = Command::new(&gpu.program);
-            accelerated
-                .args(cmd.get_args())
-                .arg("--device")
-                .arg(&gpu.device);
-            if let Ok(output) = self.execute(&mut accelerated) {
+            if let Ok(output) = self.run_inference(gpu.command(&cmd)) {
                 return Ok(output);
             }
             self.cancel.check()?;
@@ -214,6 +210,13 @@ impl<F: Fn(Event)> Recorder<F> {
                 gpu.description
             ));
             *vulkan = None;
+        }
+        self.run_inference(cmd)
+    }
+
+    pub(crate) fn run_inference(&self, mut cmd: Command) -> Result<Vec<u8>> {
+        if let Some(threads) = self.settings.threads {
+            cmd.arg("--threads").arg(threads.to_string());
         }
         self.execute(&mut cmd)
     }

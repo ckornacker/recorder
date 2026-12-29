@@ -111,6 +111,8 @@ Rerun the installer after updates. To uninstall, run `gnome-extensions uninstall
 
 All profiles use Silero VAD and Nemotron 3 Diarization. The GNOME extension starts with `lightweight`. Recorder releases the speech models before loading the notes models.
 
+See the [transcription benchmarks](docs/transcription-benchmarks.md) for speed, memory and accuracy.
+
 **The notes model in `high-accuracy` is experimental.** Its quality and speed have not been evaluated with Recorder. It needs [about 24 GB of memory](docs/adr/0012-qwen4-high-accuracy.md).
 
 Override either model with `--asr-model` or `--summary-model`. An explicit notes model also handles corrections, so no separate reviewer runs. The [model comparison](docs/model-comparison.md) shows measured differences.

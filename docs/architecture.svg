@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 800" role="img" aria-labelledby="title desc">
   <title id="title">Recorder architecture</title>
-  <desc id="desc">Frontends such as the GNOME Shell extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library. It captures, decodes, transcribes, writes notes and exports Markdown. It runs a capture backend (PipeWire on Linux), FFmpeg, speech.cpp, CrispASR and llama.cpp as separate local processes. Only models and runtimes are downloaded, from Hugging Face and GitHub.</desc>
+  <desc id="desc">Frontends such as the GNOME Shell extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library. It captures, decodes, transcribes, writes notes and exports Markdown. It runs a capture backend (PipeWire on Linux), FFmpeg, speech.cpp, CrispASR and llama.cpp as separate local processes. Only models and runtimes are downloaded, from Hugging Face and GitHub. Recorder verifies downloads with SHA-256 and private speech.cpp copies with BLAKE3.</desc>
   <style>
     text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
     .name { font-size: 16px; font-weight: 600; text-anchor: middle; }
@@ -123,7 +123,7 @@
   <!-- Cache and downloads -->
   <rect class="box" x="407" y="618" width="316" height="54" rx="6"/>
   <text class="name" x="565" y="641">Model and runtime cache</text>
-  <text class="note" x="565" y="660">verified by size and SHA-256</text>
+  <text class="note" x="565" y="660">verified by size and SHA-256 or BLAKE3</text>
   <path class="line" d="M480 618V586"/>
   <path class="line" d="M650 618V508"/>
   <text class="label" x="44" y="670">Everything in this box runs on your computer</text>

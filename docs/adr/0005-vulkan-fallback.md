@@ -22,6 +22,7 @@ microphone needs no diarizer.
 
 ## Consequences
 
-The combined pass saves a process startup but needs room for both models on the GPU.
+The [combined pass](../transcription-benchmarks.md#short-files-on-vulkan)
+saves a process startup but needs room for both models on the GPU.
 A failed GPU attempt costs time. CPU-only mode skips GPU detection and
 Vulkan downloads, so existing CPU caches still work offline.

@@ -5,7 +5,7 @@
 ## Context
 
 Short regions can split continuous speech and leave the recognizer
-too little context. In synthetic tests,
+too little context. In [synthetic tests](../transcription-benchmarks.md#speech-region-length-and-padding),
 a longer region reduced errors on Nano. Full Q8 improved when we also
 increased the padding.
 

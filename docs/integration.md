@@ -9,8 +9,8 @@ meeting text. The output of a failed tool can quote the meeting, so it appears
 only without `--json`.
 
 ```sh
-recorder --json --offline -p lightweight -o out meeting.wav
-recorder --json --record --stop-on-eof -o out
+recorder --json --offline -p lightweight -o notes/import meeting.wav
+recorder --json --record --stop-on-eof -o notes/live
 ```
 
 With `--stop-on-eof`, keep stdin open while recording. Closing it stops the

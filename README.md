@@ -20,9 +20,9 @@ This writes `transcript.md` and `summary.md` to `meeting.wav.recording/`. Existi
 ./target/release/recorder --language de --summary-language en \
   --speaker '1=Lea' --speaker '2=Daniel' -o notes/kickoff kickoff.m4a
 
-# Download everything once, then work offline
+# Prepare the lightweight profile, then work offline
 ./target/release/recorder --prepare -p lightweight
-./target/release/recorder --offline -p lightweight meeting.wav
+./target/release/recorder --offline -p lightweight -o notes/offline meeting.wav
 ```
 
 Run `recorder --help` for all options.
@@ -148,8 +148,6 @@ On Linux, Recorder prefers a discrete Vulkan GPU and falls back to the CPU if a 
 - **Changed during the meeting** lists decisions, tasks and questions that a later statement replaced, with evidence for both versions.
 
 ## Architecture
-
-Frontends use the Recorder CLI or the Rust library. The library runs each tool as a separate local process.
 
 ![Frontends such as the GNOME extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library, which captures and decodes audio, optionally cancels echo with Sonora, transcribes, writes notes and exports Markdown. It runs a capture backend (PipeWire on Linux), FFmpeg, speech.cpp, CrispASR and llama.cpp locally. Models and runtimes are downloaded from Hugging Face and GitHub.](docs/architecture.svg)
 

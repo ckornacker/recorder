@@ -41,9 +41,43 @@ pass, and returning corrections only.
 | Nemotron 3.5 Bolt E4B | 3/6 | 0/6 |
 | Qwen3.5 4B | 1/6 | 2/6 |
 
-No configuration removed a valid item in this sample. The
-[review design](adr/0011-separate-correction-review.md) covers lists with
-similar but unrelated items, where wrong pairs do occur.
+No configuration removed a valid item in this sample. On separate synthetic
+lists with similar but unrelated items, Qwen3.5 9B found all eight changes
+and proposed four incorrect pairs. A stricter prompt missed more changes
+and still produced four incorrect pairs. This is why the
+[review step](adr/0011-separate-correction-review.md) preserves both
+versions for readers to check.
+
+## Language and task ownership
+
+We checked [language support](adr/0014-shared-languages.md) with short
+samples. On one [FLEURS](https://huggingface.co/datasets/google/fleurs)
+clip per supported language except English, Cohere Nano's error rate
+ranged from 0% to 14%. Whisper Turbo scored 0% to 21% across Arabic,
+Chinese, Japanese, Korean and Polish. We counted characters in Chinese,
+Japanese and Korean and words elsewhere.
+
+Gemma 4 E4B and Qwen3.5 4B wrote notes for a six-turn script in each
+of the 14 languages. Both used the correct language and left an absent
+colleague's task unassigned in every case. Gemma correctly assigned the
+accepted task in all 14 languages. Qwen missed it only in Japanese.
+Both models identified the main language in five more English and German
+meetings with jargon, a greeting in another language or only two turns.
+
+In a second script, the speaker sends documents to Lea and says Lea will
+call a customer. Both models sometimes missed a task or left it unassigned.
+Neither assigned a task to the wrong person.
+
+| Correct assignments | Gemma 4 E4B | Qwen3.5 4B |
+|---|---:|---:|
+| Speaker sends documents, 12 languages requiring confirmation | 10/12 | 11/12 |
+| Lea calls the customer, all 14 languages | 6/14 | 10/14 |
+
+Asked to classify the grammatical person of 160 statements in 12 languages,
+Gemma got 156 right and Qwen 158. Neither mistook someone else's task
+for a personal commitment. Some statements helped tune the prompt.
+Language detection and owner confirmation each took about 4–8 seconds
+per call on a 4 GB GPU.
 
 ## Transcription and speaker attribution
 

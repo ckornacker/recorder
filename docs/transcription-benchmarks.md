@@ -54,6 +54,43 @@ The CPU rows are medians of three runs. All transcripts were exact. The
 per build and model. The original full Q8 made one error in 783 words.
 All four runs in the last two columns transcribed all 783 words correctly.
 
+## Apple Silicon
+
+On an M4 Pro, both Q8 models transcribed much faster than real time with
+Metal. Nano is the `lightweight` recognizer and full Q8 the `recommended`
+one.
+
+| Command | Median | Audio / wall | RSS MiB | Extra GPU MiB | WER | Speaker-attributed WER |
+|---|---:|---:|---:|---:|---:|---:|
+| Recorder Nano, short files | 1.05 s | 28.41× | 684 | 710 | 3.76% | 12.90% |
+| Recorder full Q8, short files | 1.76 s | 17.09× | 2,431 | 2,439 | 2.15% | 13.17% |
+| Recorder Nano, 276 s English | 4.20 s | 65.65× | 948 | 722 | 1.02% | 1.02% |
+| Recorder full Q8, 276 s English | 8.43 s | 32.74× | 2,667 | 2,455 | 1.02% | 1.02% |
+
+**Compare these rows with each other, not with the Vulkan tables.** The
+original recordings are not in the repository, so we made new ones. The
+GPU also shares system memory here. Both memory columns include the model
+weights, so do not add them up.
+
+The recordings follow the same recipe, with two Piper voices per language.
+The four short files last 26 to 34 seconds and total 372 reference words.
+In the two harder copies, every second reply starts 0.8 seconds early, over
+white noise 20 dB below the speech. For each model they account for all
+but one of the errors in both WER columns. The long recording repeats the
+English script nine times (882 words). Both models misheard the same word
+in each repetition.
+
+The host was a MacBook Pro with 14 CPU cores, 20 GPU cores and 48 GB of
+memory, running macOS 15. We used commit 9dff055 and the [timing
+method](#timing-method) below, with three passes over every file. Memory
+comes from separate passes, three over the short files and one over the
+long recording. Extra GPU memory is the rise in the system's
+`IOAccelerator` counter, which other apps can affect.
+
+Recognition and speaker detection ran in separate processes, because the
+combined pass requires Vulkan. We did not run Hex, and Recorder has no
+CPU-only option on macOS. Notes models were not timed.
+
 ## Timing method
 
 The host ran Ubuntu on an Intel Core i7-10750H with 30.5 GiB RAM and an

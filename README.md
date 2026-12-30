@@ -6,7 +6,7 @@ See the example [notes](examples/summary.md) and [transcript](examples/transcrip
 
 ## Quick start
 
-Recorder runs on **Linux x86-64** (Vulkan or CPU) and **Apple Silicon with macOS 15 or later** (Metal). Live recording currently requires Linux. macOS builds and tests pass in CI, but transcription has not been tried on a Mac yet. Reports are welcome. Building needs Rust 1.91 or later, a C compiler and CMake. WAV files work directly. Install FFmpeg for other formats.
+Recorder runs on **Linux x86-64** (Vulkan or CPU) and **Apple Silicon with macOS 15 or later** (Metal). Live recording currently requires Linux. macOS builds and tests pass in CI. Transcription has been [benchmarked on one M4 Pro](docs/transcription-benchmarks.md#apple-silicon) with synthetic recordings only. Reports are welcome. Building needs Rust 1.91 or later, a C compiler and CMake. WAV files work directly. Install FFmpeg for other formats.
 
 ```sh
 cargo build --release --locked

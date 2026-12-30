@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.ckornacker.recorder</string>
+    <key>CFBundleName</key>
+    <string>Recorder</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Recorder records your microphone. The recording stays on this Mac.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Recorder records the sound of other apps. The recording stays on this Mac.</string>
+</dict>
+</plist>

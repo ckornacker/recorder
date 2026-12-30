@@ -186,7 +186,11 @@ pub fn capabilities() -> Capabilities {
     let mut languages = describe(Language::title);
     languages.remove(&Language::Auto);
     Capabilities {
-        capture_backend: cfg!(target_os = "linux").then_some("pipewire"),
+        capture_backend: match std::env::consts::OS {
+            "linux" => Some("pipewire"),
+            "macos" => Some("coreaudio"),
+            _ => None,
+        },
         profiles: describe(ProfileInfo::from),
         asr_models: describe(AsrModel::title),
         summary_models: describe(SummaryModel::title),

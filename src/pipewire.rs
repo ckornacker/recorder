@@ -1,5 +1,5 @@
 //! Linux capture through the PipeWire command-line tools.
-use crate::wav::{BYTES_PER_SECOND, HEADER, MAX_BYTES, RATE, wav_header};
+use crate::capture::{Wav, byte_limit, pcm_bytes};
 use crate::{AudioDevice, CaptureOptions, DeviceKind, Event, Recorder, StopRecording, Tracks};
 use anyhow::{Context, Result, ensure};
 use nix::{
@@ -9,18 +9,13 @@ use nix::{
 };
 use serde_json::Value;
 use std::{
-    fs::DirBuilder,
-    io::{ErrorKind, Read, Seek, SeekFrom, Write},
-    os::unix::{
-        fs::{DirBuilderExt, FileExt},
-        process::{CommandExt, ExitStatusExt},
-    },
+    io::{ErrorKind, Read},
+    os::unix::process::{CommandExt, ExitStatusExt},
     path::Path,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
-use tempfile::NamedTempFile;
 
 const TICK: Duration = Duration::from_millis(10);
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -90,17 +85,11 @@ fn device(graph: &[Value], target: Option<&str>, kind: DeviceKind) -> Result<Aud
     Ok(selected)
 }
 
-/// Bytes of 16-bit mono PCM in `duration`, rounded down to whole samples.
-fn pcm_bytes(duration: Duration) -> u64 {
-    (duration.as_nanos() * RATE as u128 / 1_000_000_000 * 2).min(u64::MAX as u128) as u64
-}
-
 /// A running `pw-record` and the WAV file it fills.
 struct Stream {
     label: &'static str,
     child: Child,
-    wav: NamedTempFile,
-    bytes: u64,
+    wav: Wav,
     last_data: Instant,
 }
 
@@ -113,24 +102,7 @@ impl Drop for Stream {
 }
 
 impl Stream {
-    fn create_wav(output: &Path, file: &str) -> Result<NamedTempFile> {
-        // Fails if the file exists. The empty file is removed again unless
-        // samples arrive, so a failed start does not block a retry.
-        let mut wav = tempfile::Builder::new()
-            .prefix(file)
-            .rand_bytes(0)
-            .tempfile_in(output)
-            .with_context(|| {
-                format!(
-                    "creating {} (choose a fresh directory with -o)",
-                    output.join(file).display()
-                )
-            })?;
-        wav.write_all(&wav_header(0))?;
-        Ok(wav)
-    }
-
-    fn start(wav: NamedTempFile, device: &AudioDevice) -> Result<Self> {
+    fn start(wav: Wav, device: &AudioDevice) -> Result<Self> {
         let (label, monitor) = match device.kind {
             DeviceKind::Mic => ("microphone", false),
             DeviceKind::Sink => ("system", true),
@@ -166,7 +138,6 @@ impl Stream {
             label,
             child,
             wav,
-            bytes: 0,
             last_data: Instant::now(),
         };
         let stdout = stream.child.stdout.as_ref().context("missing stdout")?;
@@ -188,28 +159,13 @@ impl Stream {
             Err(e) => return Err(e.into()),
         };
         self.last_data = Instant::now();
-        if self.bytes == 0 {
+        if self.wav.bytes == 0 {
             // Pad the start so that both tracks begin at the shared epoch.
             // The first buffer started recording before it arrived.
             let delay = pcm_bytes(epoch.elapsed()).saturating_sub(n as u64) & !1;
-            self.wav.seek(SeekFrom::Start(HEADER + delay))?;
-            self.wav.disable_cleanup(true);
-            self.bytes = delay;
+            self.wav.pad_to(delay)?;
         }
-        ensure!(
-            self.bytes + n as u64 <= MAX_BYTES,
-            "recording reached the WAV size limit"
-        );
-        let previous = self.bytes;
-        self.wav.write_all(&buf[..n])?;
-        self.bytes += n as u64;
-        // Update the header every second to keep the file playable if this
-        // process is killed.
-        if self.bytes / BYTES_PER_SECOND != previous / BYTES_PER_SECOND {
-            self.wav
-                .as_file()
-                .write_all_at(&wav_header((self.bytes & !1) as u32), 0)?;
-        }
+        self.wav.append(&buf[..n])?;
         Ok(true)
     }
 
@@ -241,17 +197,6 @@ impl Stream {
             thread::sleep(TICK);
         }
     }
-
-    fn finish(&mut self, bytes: u64) -> Result<()> {
-        if self.bytes > 0 {
-            self.wav.as_file().set_len(HEADER + bytes)?;
-            self.wav
-                .as_file()
-                .write_all_at(&wav_header(bytes as u32), 0)?;
-            self.wav.as_file().sync_all()?;
-        }
-        Ok(())
-    }
 }
 
 impl<F: Fn(Event)> Recorder<F> {
@@ -268,23 +213,13 @@ impl<F: Fn(Event)> Recorder<F> {
         options: &CaptureOptions,
         stop: &StopRecording,
     ) -> Result<Tracks> {
-        let limit = options.duration.map_or(MAX_BYTES, pcm_bytes);
-        ensure!(
-            (2..=MAX_BYTES).contains(&limit),
-            "duration exceeds the WAV recording range"
-        );
+        let limit = byte_limit(options.duration)?;
         let graph = self.pipewire_graph()?;
         let mic = device(&graph, options.mic.as_deref(), DeviceKind::Mic)?;
         let sink = device(&graph, options.sink.as_deref(), DeviceKind::Sink)?;
         self.cancel.check()?;
         ensure!(!stop.is_stopped(), "stopped before recording started");
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(output)?;
-        // Reserve both paths before opening either device.
-        let mic_wav = Stream::create_wav(output, "mic.wav")?;
-        let system_wav = Stream::create_wav(output, "system.wav")?;
+        let [mic_wav, system_wav] = Wav::pair(output)?;
         let epoch = Instant::now();
         let mut streams = [
             Stream::start(mic_wav, &mic)?,
@@ -306,12 +241,14 @@ impl<F: Fn(Event)> Recorder<F> {
                 .with_context(|| format!("stopping {}", s.label))
         });
         let [mic, system] = &streams;
-        let bytes = mic.bytes.max(system.bytes).min(limit) & !1;
-        let aligned = mic.bytes.abs_diff(system.bytes) <= pcm_bytes(MAX_SKEW);
+        let bytes = mic.wav.bytes.max(system.wav.bytes).min(limit) & !1;
+        let aligned = mic.wav.bytes.abs_diff(system.wav.bytes) <= pcm_bytes(MAX_SKEW);
         let [save_mic, save_system] = streams.each_mut().map(|s| {
-            let length = if aligned { bytes } else { s.bytes & !1 };
-            s.finish(length)
-                .with_context(|| format!("saving {}", s.wav.path().display()))
+            if s.wav.bytes == 0 {
+                return Ok(());
+            }
+            let length = if aligned { bytes } else { s.wav.bytes & !1 };
+            s.wav.finish(length)
         });
         save_mic.and(save_system)?;
         recording
@@ -320,7 +257,7 @@ impl<F: Fn(Event)> Recorder<F> {
             .and(drain_mic)
             .and(drain_system)?;
         ensure!(
-            streams.iter().all(|s| s.bytes > 0),
+            streams.iter().all(|s| s.wav.bytes > 0),
             "stopped before both PipeWire streams delivered audio"
         );
         ensure!(
@@ -328,20 +265,7 @@ impl<F: Fn(Event)> Recorder<F> {
             "PipeWire tracks diverged by more than 500 ms. Check the devices"
         );
         let [mic, system] = &streams;
-        let tracks = Tracks {
-            mic: output.join("mic.wav"),
-            system: output.join("system.wav"),
-            originals: [
-                mic.wav.as_file().metadata()?,
-                system.wav.as_file().metadata()?,
-            ],
-        };
-        self.emit(Event::Recorded {
-            mic: tracks.mic.clone(),
-            system: tracks.system.clone(),
-            duration_ms: bytes * 1000 / BYTES_PER_SECOND,
-        });
-        Ok(tracks)
+        self.recorded(output, &mic.wav, &system.wav, bytes)
     }
 
     /// Fill both files until a stop request, the time limit or an error.
@@ -370,7 +294,7 @@ impl<F: Fn(Event)> Recorder<F> {
                     TIMEOUT.as_secs()
                 );
             }
-            if !started && streams.iter().all(|s| s.bytes > 0) {
+            if !started && streams.iter().all(|s| s.wav.bytes > 0) {
                 started = true;
                 ready();
             }

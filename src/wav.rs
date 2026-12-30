@@ -8,7 +8,7 @@ use std::{
 };
 
 pub(crate) const RATE: u32 = 16_000;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) const BYTES_PER_SECOND: u64 = 2 * RATE as u64;
 pub(crate) const HEADER: u64 = 44;
 /// Largest whole number of samples that a WAV header can describe.

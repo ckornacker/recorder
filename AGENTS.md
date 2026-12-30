@@ -6,7 +6,8 @@ Local Rust meeting transcription and Markdown notes in 14 languages. See [README
 
 - Keep `src/main.rs` focused on CLI arguments, signals and output. Put reusable orchestration in `src/lib.rs`. Frontends rely on the headless API and the [JSONL event stream](docs/integration.md).
 - `gnome-extension/` contains the GNOME Shell panel, preferences and asynchronous CLI controller. Keep settings shared through GSettings and snapshot them at recording start. See [setup](README.md#gnome-shell-top-bar) and [frontend checks](README.md#development).
-- `src/pipewire.rs` handles Linux capture. `src/process.rs` runs decoders and inference tools. `src/models.rs` defines model choices for inference and frontend discovery. `src/assets.rs` verifies downloads against `assets.json`.
+- `src/capture.rs` writes paired WAV files for PipeWire on Linux (`src/pipewire.rs`) and Core Audio on macOS (`src/coreaudio.rs` and `src/coreaudio/`). The macOS CLI uses `src/identity.rs` and the `macos/Info.plist` embedded by `build.rs` for permissions.
+- `src/process.rs` runs decoders and inference tools. `src/models.rs` defines model choices for inference and frontend discovery. `src/assets.rs` verifies downloads against `assets.json`.
 - `src/language.rs` lists the languages and export labels. Keep it in sync with the notes and GSettings schemas. `src/text.rs` matches words across scripts.
 - `src/speech.rs` builds speaker turns. `src/notes.rs` generates and validates notes, with prompts, windowing and merging in `src/notes/`. `src/markdown.rs` renders both exports. Keep [the prompt](summary-prompt.md), [schema](notes.schema.json) and Rust types in sync.
 - [The architecture diagram](docs/architecture.svg) shows these parts and the tools they run. Update it when either changes.

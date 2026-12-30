@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 800" role="img" aria-labelledby="title desc">
   <title id="title">Recorder architecture</title>
-  <desc id="desc">Frontends such as the GNOME Shell extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library. It captures and decodes audio, optionally cancels microphone echo with Sonora, transcribes, writes notes and exports Markdown. It runs a capture backend (PipeWire on Linux), FFmpeg, speech.cpp, CrispASR and llama.cpp as separate local processes. Only models and runtimes are downloaded, from Hugging Face and GitHub. Recorder verifies downloads with SHA-256 and private speech.cpp copies with BLAKE3.</desc>
+  <desc id="desc">Frontends such as the GNOME Shell extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library. It captures and decodes audio, optionally cancels microphone echo with Sonora, transcribes, writes notes and exports Markdown. Capture uses the PipeWire tools on Linux or Core Audio in the same process on macOS. FFmpeg, speech.cpp, CrispASR and llama.cpp run as separate local processes. Only models and runtimes are downloaded, from Hugging Face and GitHub. Recorder verifies downloads with SHA-256 and private speech.cpp copies with BLAKE3.</desc>
   <style>
     text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
     .name { font-size: 16px; font-weight: 600; text-anchor: middle; }
@@ -101,8 +101,9 @@
   <path class="line" d="M820 362V434"/>
   <text class="label" x="44" y="412">Local tools</text>
   <rect class="box" x="67" y="434" width="146" height="74" rx="6"/>
-  <text class="name" x="140" y="463">Capture backend</text>
-  <text class="note" x="140" y="485">PipeWire on Linux</text>
+  <text class="name" x="140" y="457">Capture backend</text>
+  <text class="note" x="140" y="477">PipeWire on Linux</text>
+  <text class="note" x="140" y="495">Core Audio on macOS</text>
   <rect class="box optional" x="237" y="434" width="146" height="74" rx="6"/>
   <text class="name" x="310" y="463">FFmpeg</text>
   <text class="note" x="310" y="485">format conversion</text>

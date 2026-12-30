@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+mod identity;
+
 use anyhow::{Context, Result};
 use clap::{ArgGroup, CommandFactory, Parser, error::ErrorKind};
 use recorder::{
@@ -29,16 +32,16 @@ struct Args {
     /// Show supported profiles, models and live capture backend without preparing assets
     #[arg(long, conflicts_with_all = ["prepare", "audio", "record", "system_audio", "capture_options", "list_devices"])]
     capabilities: bool,
-    /// Record a microphone and all playback on a Linux PipeWire sink. Ctrl+C stops and processes
+    /// Record the microphone and playback. Ctrl+C stops and processes
     #[arg(long, conflicts_with = "prepare")]
     record: bool,
-    /// List PipeWire microphone and output devices without starting capture
+    /// List microphones and outputs without starting capture
     #[arg(long, conflicts_with_all = ["prepare", "audio", "record", "system_audio", "capture_options"])]
     list_devices: bool,
-    /// PipeWire microphone node name or serial [default: default source]
+    /// Microphone name or serial from --list-devices [default: system input]
     #[arg(long)]
     mic: Option<String>,
-    /// PipeWire output node name or serial to monitor [default: default sink]
+    /// Output name or serial [default: default sink on Linux, all outputs on macOS]
     #[arg(long)]
     sink: Option<String>,
     /// Automatically stop recording after this many seconds
@@ -204,9 +207,16 @@ fn display(event: Event, json: bool) {
                 );
             }
         }
-        Event::Recording { mic, sink } => eprintln!(
-            "Recording microphone {mic} and all playback on {sink}. Press Ctrl+C to stop and process."
-        ),
+        Event::Recording { mic, sink } => {
+            let playback = if cfg!(target_os = "macos") {
+                "playback from"
+            } else {
+                "all playback on"
+            };
+            eprintln!(
+                "Recording microphone {mic} and {playback} {sink}. Press Ctrl+C to stop and process."
+            );
+        }
         Event::Recorded {
             mic,
             system,
@@ -271,6 +281,10 @@ fn clean_up(tracks: Tracks, outputs: &Outputs) -> Option<String> {
 }
 
 fn run(args: Args, cancel: Cancellation) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    if args.record {
+        identity::reexec()?;
+    }
     if args.capabilities {
         display(Event::Capabilities(capabilities()), args.json);
         return Ok(());

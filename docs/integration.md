@@ -16,12 +16,12 @@ recorder --json --record --stop-on-eof -o notes/live
 With `--stop-on-eof`, keep stdin open while recording. Closing it stops the
 recording and starts processing, even if the frontend crashes. SIGINT, SIGTERM
 and SIGHUP do the same. A second signal, or any signal outside a recording,
-cancels the job. Stopping before the `recording` event usually ends in `error`,
-because both devices must deliver audio first.
+cancels the job. Stopping before the `recording` event can end in `error`,
+including while waiting for permission on macOS.
 
 | Event | Fields | Meaning |
 |---|---|---|
-| `recording` | `mic`, `sink` | Both devices deliver audio |
+| `recording` | `mic`, `sink` | Capture has started. See the platform details below. |
 | `recorded` | `mic`, `system`, `duration_ms` | Capture finished and both files are saved |
 | `decoding` | | Reading an input file |
 | `cancelling_echo` | | Processing a temporary microphone copy against playback before transcription |
@@ -48,11 +48,24 @@ a job.
 - `--capabilities --json` lists profiles, their models and model download sizes,
   and all model and language choices with display names. Offer `auto` in addition
   to the listed languages. For speech it detects the language, and for notes it
-  follows the spoken one. `capture_backend` is `null` if the build cannot record.
-- `--list-devices --json` lists PipeWire devices with their `kind` (`mic` or
-  `sink`), `serial`, `name` and `description`.
+  follows the spoken one. `capture_backend` is `pipewire` on Linux, `coreaudio`
+  on macOS and `null` on builds without a capture backend.
+- `--list-devices --json` lists devices with their `kind` (`mic` or `sink`),
+  `serial`, `name` and `description`. Pass `name` or `serial` to `--mic` or
+  `--sink`. A device with both inputs and outputs appears twice.
 
-On macOS, a frontend can capture audio itself and pass two aligned files with
+On Linux, `recording` reports the two PipeWire node names once both streams
+deliver audio. The default sink is fixed at startup.
+
+On macOS, the device list uses the UID as `name`, the device name as
+`description` and the current AudioObjectID as `serial`. Save UIDs for reuse.
+Allow time for both permission prompts. The `recording` event fires once the
+microphone delivers audio and the playback tap is running. It reports the
+microphone's display name and either the selected output's display name or `all
+outputs`. The latter follows changes to the default output. Idle playback can
+produce no callbacks. A `warning` about silent playback does not stop capture.
+
+Frontends that capture audio themselves can pass two aligned files with
 `recorder mic.wav --system-audio system.wav`.
 
 Offer `--echo-cancellation` only with `--record` or `--system-audio`. It defaults
@@ -67,6 +80,11 @@ The [GNOME extension](../gnome-extension/recorder.js) is a complete example.
 The [crate documentation](../src/lib.rs) has a complete example. `Recorder` runs
 each job on the calling thread, so use a worker thread. Clones of `Cancellation`
 and `StopRecording` control it from elsewhere.
+
+A macOS app that calls `Recorder::capture` directly needs both
+`NSMicrophoneUsageDescription` and `NSAudioCaptureUsageDescription` in its
+own `Info.plist`. The [CLI](../src/identity.rs) takes responsibility for
+its own permission prompts. The library leaves that to the embedding app.
 
 Set `Meeting::echo_cancellation` for `Recorder::run_tracks` to request echo
 cancellation. A single mixed recording lacks the playback reference and

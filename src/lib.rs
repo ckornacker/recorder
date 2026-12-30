@@ -26,6 +26,10 @@
 //! # }
 //! ```
 mod assets;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod capture;
+#[cfg(target_os = "macos")]
+mod coreaudio;
 mod echo;
 mod language;
 mod markdown;
@@ -187,9 +191,9 @@ impl Meeting {
 
 #[derive(Debug, Default, Clone)]
 pub struct CaptureOptions {
-    /// PipeWire node name or object serial. `None` selects the session default.
+    /// Device name or serial from `Recorder::devices`. Defaults to the system input.
     pub mic: Option<String>,
-    /// Like `mic`, for the output to monitor.
+    /// Output to monitor. Defaults to the PipeWire default sink or all outputs on macOS.
     pub sink: Option<String>,
     pub duration: Option<Duration>,
 }
@@ -204,7 +208,7 @@ impl StopRecording {
         !self.0.swap(true, Ordering::Relaxed)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn is_stopped(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
@@ -356,7 +360,7 @@ impl<F: Fn(Event)> Recorder<F> {
         Ok(())
     }
 
-    /// List PipeWire devices without opening audio streams or loading models.
+    /// List devices without opening audio streams or loading models.
     pub fn devices(&self) -> Result<Vec<AudioDevice>> {
         self.cancel.check()?;
         #[cfg(target_os = "linux")]
@@ -367,8 +371,12 @@ impl<F: Fn(Event)> Recorder<F> {
                 .filter_map(pipewire::audio_device)
                 .collect())
         }
-        #[cfg(not(target_os = "linux"))]
-        anyhow::bail!("device selection requires Linux with PipeWire")
+        #[cfg(target_os = "macos")]
+        {
+            coreaudio::devices()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        anyhow::bail!("device selection requires Linux or macOS")
     }
 
     /// Record two synchronized WAV files without loading models. The caller
@@ -385,10 +393,14 @@ impl<F: Fn(Event)> Recorder<F> {
         {
             self.capture_pipewire(output, options, stop)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        {
+            self.capture_coreaudio(output, options, stop)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             let _ = (options, stop);
-            anyhow::bail!("live recording requires Linux with PipeWire")
+            anyhow::bail!("live recording requires Linux or macOS")
         }
     }
 

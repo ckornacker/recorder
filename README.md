@@ -6,7 +6,7 @@ See the example [notes](examples/summary.md) and [transcript](examples/transcrip
 
 ## Quick start
 
-Recorder runs on **Linux x86-64** (Vulkan or CPU) and **Apple Silicon with macOS 15 or later** (Metal). Live recording currently requires Linux. macOS builds and tests pass in CI. Transcription has been [benchmarked on one M4 Pro](docs/transcription-benchmarks.md#apple-silicon) with synthetic recordings only. Reports are welcome. Building needs Rust 1.91 or later, a C compiler and CMake. WAV files work directly. Install FFmpeg for other formats.
+Recorder runs on **Linux x86-64** (Vulkan or CPU) and **Apple Silicon with macOS 15 or later** (Metal). Live recording uses PipeWire on Linux and Core Audio on macOS. Transcription has been [benchmarked on one M4 Pro](docs/transcription-benchmarks.md#apple-silicon) with synthetic recordings only. Reports are welcome. Building needs Rust 1.91 or later, a C compiler and CMake. WAV files work directly. Install FFmpeg for other formats.
 
 ```sh
 cargo build --release --locked
@@ -44,7 +44,7 @@ German and English are tested most. The [other languages](docs/adr/0014-shared-l
 
 ## Live recording
 
-Recording needs Linux and PipeWire with a session manager such as WirePlumber, plus `pw-dump` and `pw-record`. On Ubuntu both are in `pipewire-bin`.
+Obtain permission from everyone before you record. Recorder captures the microphone and playback, including other apps and notifications. Muting yourself in the call app may leave the microphone recording.
 
 ```sh
 ./target/release/recorder --record -p lightweight -o notes/standup
@@ -52,15 +52,32 @@ Recording needs Linux and PipeWire with a session manager such as WirePlumber, p
 
 **Press Ctrl+C once** to stop recording and start processing. Press it again to cancel. `--duration SECONDS` stops automatically.
 
-Recorder captures the microphone and **all sound on the selected output**, including other apps and notifications. Muting yourself in the call app may leave the microphone recording. Obtain permission from everyone before you record.
+Run `recorder --list-devices` to see the kind (`mic` or `sink`), serial, name and description of each device. Pass the name or serial to `--mic` or `--sink`. Recorder uses the default microphone unless you choose one. The microphone stays fixed for the meeting.
+
+### Linux
+
+Install PipeWire with a session manager such as WirePlumber, plus `pw-dump` and `pw-record`. On Ubuntu both tools are in `pipewire-bin`.
 
 ```sh
-# Find device names, then select them
-./target/release/recorder --list-devices
 ./target/release/recorder --record --mic 'alsa_input.example' --sink 'alsa_output.example'
 ```
 
-Devices are fixed at the start. If you move a call to another output, its sound may be missing. Recording stops with an error if a device disappears.
+Recorder monitors all sound on the default output or the one you select with `--sink`. Moving the call to another output can leave its sound out of the recording. Recording stops with an error if a device disappears.
+
+### macOS
+
+On first use, allow microphone and system audio access. macOS asks again after you rebuild the CLI. To change either choice, open **System Settings → Privacy & Security** and look under **Microphone** and **Screen & System Audio Recording**. The recording timer starts after the permission checks.
+
+Recorder captures playback across all outputs by default. It restarts the playback tap when the default output changes. A switch can leave a short silent gap. Use `--sink` to stay on one device instead. On devices with several output streams, this records the first stream. Device names in the list are Core Audio UIDs. Serials can change.
+
+```sh
+./target/release/recorder --list-devices
+./target/release/recorder --record --mic 'BuiltInMicrophoneDevice' --sink 'BuiltInSpeakerDevice'
+```
+
+A silent app can look like missing playback. Recorder retries and may warn while the microphone keeps recording. If the microphone disconnects or delivers no data for five seconds, Recorder stops and keeps the available audio. See [how macOS capture works](docs/adr/0017-macos-capture.md).
+
+Live recording on macOS is new. USB devices and recordings longer than a minute are untested.
 
 ### Recorded audio
 
@@ -149,7 +166,7 @@ On Linux, Recorder prefers a discrete Vulkan GPU and falls back to the CPU if a 
 
 ## Architecture
 
-![Frontends such as the GNOME extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library, which captures and decodes audio, optionally cancels echo with Sonora, transcribes, writes notes and exports Markdown. It runs a capture backend (PipeWire on Linux), FFmpeg, speech.cpp, CrispASR and llama.cpp locally. Models and runtimes are downloaded from Hugging Face and GitHub.](docs/architecture.svg)
+![Frontends such as the GNOME extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library, which captures and decodes audio, optionally cancels echo with Sonora, transcribes, writes notes and exports Markdown. Capture uses PipeWire on Linux or Core Audio on macOS. FFmpeg, speech.cpp, CrispASR and llama.cpp run locally. Models and runtimes are downloaded from Hugging Face and GitHub.](docs/architecture.svg)
 
 ## Headless integration
 

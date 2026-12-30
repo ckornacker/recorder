@@ -39,6 +39,8 @@ fn capabilities_describe_cli_choices_without_preparing_models() {
     assert_eq!(info["event"], "capabilities");
     if cfg!(target_os = "linux") {
         assert_eq!(info["capture_backend"], "pipewire");
+    } else if cfg!(target_os = "macos") {
+        assert_eq!(info["capture_backend"], "coreaudio");
     } else {
         assert!(info["capture_backend"].is_null());
     }
@@ -191,6 +193,29 @@ fn refuses_to_overwrite_a_prior_meeting() {
             .contains("already exists")
     );
     assert_eq!(fs::read_to_string(path).unwrap(), "keep me");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn unknown_microphone_fails_before_creating_recordings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let output = tmp.path().join("meeting");
+    let out = cli(tmp.path())
+        .args(["--record", "--mic", "recorder-nonexistent-mic", "-o"])
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let progress = events(&out);
+    assert_eq!(progress[0]["event"], "error");
+    assert!(
+        progress[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("recorder-nonexistent-mic"),
+        "{progress:?}"
+    );
+    assert!(!output.exists());
 }
 
 #[test]

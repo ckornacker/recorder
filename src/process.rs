@@ -200,9 +200,20 @@ impl<F: Fn(Event)> Recorder<F> {
     /// Run a command on the GPU if one is selected, retrying once on the CPU.
     /// A failure clears `vulkan`, so the caller's stage stays on the CPU.
     pub(crate) fn inference(&self, cmd: Command, vulkan: &mut Option<&Vulkan>) -> Result<Vec<u8>> {
+        self.inference_with_fallback(cmd, vulkan, |_| true)
+    }
+
+    pub(crate) fn inference_with_fallback(
+        &self,
+        cmd: Command,
+        vulkan: &mut Option<&Vulkan>,
+        retry_on_cpu: impl FnOnce(&anyhow::Error) -> bool,
+    ) -> Result<Vec<u8>> {
         if let Some(gpu) = vulkan {
-            if let Ok(output) = self.run_inference(gpu.command(&cmd)) {
-                return Ok(output);
+            match self.run_inference(gpu.command(&cmd)) {
+                Ok(output) => return Ok(output),
+                Err(e) if !retry_on_cpu(&e) => return Err(e),
+                Err(_) => {}
             }
             self.cancel.check()?;
             self.warn(format!(

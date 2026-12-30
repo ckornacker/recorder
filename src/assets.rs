@@ -120,7 +120,8 @@ pub(crate) struct WhisperRuntime {
 
 impl SpeechAssets {
     #[cfg(test)]
-    pub fn stub(script: &Path) -> Self {
+    pub fn stub() -> Self {
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/speech.sh");
         let runtime = tempfile::tempdir().unwrap();
         let speech = runtime.path().join("speech");
         std::os::unix::fs::symlink(script, &speech).unwrap();

@@ -1,9 +1,10 @@
 #!/bin/sh
-# Stands in for speech.cpp. Logs the file of each diarization to "$0.calls".
+# Log recognition arguments to "$0.asr" and separately diarized files to "$0.calls".
 case "$1" in
   devices)
     echo '{"devices":[{"name":"Vulkan0","description":"Test","kind":"gpu"}]}' ;;
   asr)
+    echo "$*" >> "$0.asr"
     case " $* " in
       *" --diarize "*)
         case " $* " in
@@ -13,6 +14,8 @@ case "$1" in
               "regions":[{"speakers":[{"start":1,"end":2,"speaker":3}]},
                          {"speakers":[{"start":3,"end":4,"speaker":0}]}]}'
             exit 0 ;;
+          *" limit.wav "*) ;;
+          *" malformed.wav "*) echo '{"text":"secret plan"}'; exit 0 ;;
           *) exit 1 ;;
         esac ;;
     esac
@@ -26,6 +29,8 @@ case "$1" in
             *" --max-speech-duration-s 25 "*)
               echo '{"file":"limit.wav","stop":"complete","text":"Recovered"}' ;;
           esac ;;
+        malformed.wav) echo '{"file":"malformed.wav","stop":"complete","text":"A",
+          "tokens":[{"start":1,"end":2,"text":"A"}]}' ;;
         mic.wav) echo '{"file":"mic.wav","stop":"complete","text":"A B C D","tokens":[
           {"start":1,"end":2,"text":"A"},{"start":3,"end":4,"text":" B"},
           {"start":5,"end":6,"text":" C"},{"start":7,"end":8,"text":" D"}]}' ;;

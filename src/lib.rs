@@ -424,11 +424,15 @@ impl<F: Fn(Event)> Recorder<F> {
         let playback = system
             .map(|p| self.decode(p, work.path(), "system.wav"))
             .transpose()?;
-        let speech = self.speech_assets()?;
-        let transcription =
-            self.transcribe(&speech, &audio, playback.as_deref(), job, work.path())?;
+        let tracks = self.speech_tracks(&audio, playback.as_deref())?;
+        let (transcription, gpu_name) = if tracks.is_empty() {
+            (speech::Transcription::default(), None)
+        } else {
+            let speech = self.speech_assets()?;
+            let result = self.transcribe(&speech, &tracks, job, work.path())?;
+            (result, speech.into_gpu_name())
+        };
         let turns = transcription.turns;
-        let gpu_name = speech.into_gpu_name();
         let title = markdown::title(job, playback.is_some());
         self.cancel.check()?;
         fs::create_dir_all(&job.output)?;
@@ -442,8 +446,7 @@ impl<F: Fn(Event)> Recorder<F> {
         let mut notes_incomplete = false;
         if let Some(path) = &outputs.summary {
             let notes = self
-                .summary_assets(gpu_name)
-                .and_then(|assets| self.summarize(&assets, work.path(), job, &turns))
+                .summarize(gpu_name, work.path(), job, &turns)
                 .with_context(|| match &outputs.transcript {
                     Some(p) => format!(
                         "could not generate notes. Transcript saved to {}",
@@ -509,6 +512,48 @@ fn write_new(path: &Path, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silent_recordings_export_offline_without_models_and_keep_audio() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let cache = dir.path().join("cache");
+        let recorder = Recorder::new(
+            Settings {
+                offline: true,
+                ..Settings::new(&cache)
+            },
+            Cancellation::default(),
+            |_| {},
+        );
+        let mut data = wav::wav_header(32000).to_vec();
+        data.resize(data.len() + 32000, 0);
+        let mut job = Meeting {
+            input: dir.path().join("mic.wav"),
+            output: dir.path().join("single"),
+            language: Language::En,
+            summary_language: Language::De,
+            ..Meeting::default()
+        };
+        let system = dir.path().join("system.wav");
+        fs::write(&job.input, &data)?;
+        fs::write(&system, &data)?;
+        let single = recorder.run(&job)?;
+        job.output = dir.path().join("pair");
+        let pair = recorder.run_tracks(&job, &system)?;
+        for output in [single, pair] {
+            assert!(output.audio_retention_reason.is_some());
+            assert!(
+                fs::read_to_string(output.transcript.unwrap())?.contains("No speech detected.")
+            );
+            assert!(
+                fs::read_to_string(output.summary.unwrap())?.contains("Keine Sprache erkannt.")
+            );
+        }
+        assert!(!cache.exists());
+        assert_eq!(fs::read(job.input)?, data);
+        assert_eq!(fs::read(system)?, data);
+        Ok(())
+    }
 
     #[test]
     fn only_requested_exports_reserve_filenames() {

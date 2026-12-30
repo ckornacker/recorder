@@ -26,7 +26,8 @@ struct Recognition {
     tokens: Vec<Word>,
     #[serde(default)]
     segments: Vec<Word>,
-    regions: Option<Vec<Region>>,
+    #[serde(default)]
+    regions: Vec<Region>,
 }
 
 /// With --diarize speech.cpp clips whole-track speaker intervals to
@@ -37,7 +38,7 @@ struct Region {
 }
 
 enum Passage {
-    Timed(Vec<Word>, Option<Vec<Region>>),
+    Timed(Vec<Word>, Option<Vec<Interval>>),
     Untimed(String),
 }
 
@@ -92,6 +93,7 @@ pub(crate) fn speaker_id(n: u8) -> String {
     format!("s{n}")
 }
 
+#[derive(Default)]
 pub(crate) struct Transcription {
     pub turns: Vec<Turn>,
     pub speech_on_all_tracks: bool,
@@ -119,7 +121,51 @@ fn read_recognitions(json: &[u8], files: &[&Path]) -> Result<Vec<Recognition>> {
             .eq(files.iter().copied()),
         "speech.cpp returned unexpected tracks"
     );
+    ensure!(
+        results.iter().all(|r| r.stop == "complete"),
+        "transcription stopped early"
+    );
     Ok(results)
+}
+
+/// speech.cpp exits with 3 if any region reached the output limit.
+fn output_limit(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<ToolError>()
+        .is_some_and(|e| e.status.code() == Some(3))
+}
+
+fn cohere_command(
+    assets: &SpeechAssets,
+    model: AsrModel,
+    files: &[&Path],
+    language: Language,
+    extended: bool,
+) -> Command {
+    let mut command = Command::new(&assets.speech);
+    command
+        .arg("asr")
+        .arg(&assets.asr)
+        .arg("--vad")
+        .arg(&assets.vad)
+        .args(vad_args(model));
+    if extended {
+        command.args(["--max-speech-duration-s", "35", "--speech-pad-ms", "600"]);
+    } else {
+        command.args(["--max-speech-duration-s", "25"]);
+    }
+    command
+        .args([
+            "--timestamps",
+            "--transcript-mode",
+            "verbatim",
+            "--format",
+            "json",
+            "--language",
+            language.code(),
+        ])
+        .args(files);
+    command
 }
 
 fn whisper_words(json: &[u8]) -> Result<Vec<Word>> {
@@ -166,22 +212,17 @@ impl<F: Fn(Event)> Recorder<F> {
         });
     }
 
-    pub(crate) fn transcribe(
+    /// Exclude digital silence before preparing any models. Keep the track
+    /// labels so a lone remaining mic is still treated as part of a pair.
+    pub(crate) fn speech_tracks<'a>(
         &self,
-        assets: &SpeechAssets,
-        wav: &Path,
-        system: Option<&Path>,
-        job: &Meeting,
-        work: &Path,
-    ) -> Result<Transcription> {
+        wav: &'a Path,
+        system: Option<&'a Path>,
+    ) -> Result<Vec<(&'a Path, Option<Track>)>> {
         let mut tracks = match system {
             Some(system) => vec![(wav, Some(Track::Mic)), (system, Some(Track::System))],
             None => vec![(wav, None)],
         };
-        let track_count = tracks.len();
-        for &(_, track) in &tracks {
-            self.emit(Event::Transcribing { track });
-        }
         tracks.retain(|&(file, track)| {
             let silent = crate::wav::silent(file, &self.cancel).unwrap_or(false);
             if silent {
@@ -190,17 +231,31 @@ impl<F: Fn(Event)> Recorder<F> {
             !silent
         });
         self.cancel.check()?;
+        Ok(tracks)
+    }
+
+    pub(crate) fn transcribe(
+        &self,
+        assets: &SpeechAssets,
+        tracks: &[(&Path, Option<Track>)],
+        job: &Meeting,
+        work: &Path,
+    ) -> Result<Transcription> {
+        let paired = tracks.iter().any(|(_, track)| track.is_some());
+        let track_count = if paired { 2 } else { 1 };
+        for &(_, track) in tracks {
+            self.emit(Event::Transcribing { track });
+        }
         // One process loads the model once and recognizes each file separately.
         let files: Vec<_> = tracks.iter().map(|&(file, _)| file).collect();
         let results = match &assets.whisper {
-            _ if files.is_empty() => Vec::new(),
             Some(runtime) => self.whisper(assets, runtime, &files, job.language, work)?,
-            None => self.cohere(assets, &files, job.language, system.is_none())?,
+            None => self.cohere(assets, &files, job.language, !paired)?,
         };
-        let shared_mic = system.is_some() && job.shared_mic;
+        let shared_mic = paired && job.shared_mic;
         let mut turns = vec![];
         let mut recognized_tracks = 0;
-        for ((file, track), passage) in tracks.into_iter().zip(results) {
+        for (&(file, track), passage) in tracks.iter().zip(results) {
             let personal_mic = track == Some(Track::Mic) && !shared_mic;
             let track_turns = match passage {
                 Passage::Timed(words, _) if words.is_empty() => {
@@ -208,15 +263,12 @@ impl<F: Fn(Event)> Recorder<F> {
                     continue;
                 }
                 Passage::Timed(words, _) if personal_mic => join(&words, None),
-                Passage::Timed(words, regions) => {
+                Passage::Timed(words, intervals) => {
                     self.emit(Event::Diarizing);
-                    let diar = match regions {
-                        Some(regions) => Diarization {
-                            segments: regions.into_iter().flat_map(|r| r.speakers).collect(),
-                        },
+                    let intervals = match intervals {
+                        Some(intervals) => intervals,
                         None => self.diarize(assets, file)?,
                     };
-                    let intervals = diar.validated()?;
                     join(&words, Some(&intervals))
                 }
                 Passage::Untimed(text) => vec![Turn {
@@ -246,44 +298,26 @@ impl<F: Fn(Event)> Recorder<F> {
         single_track: bool,
     ) -> Result<Vec<Passage>> {
         let model = self.settings.asr();
-        let output_limit = |e: &anyhow::Error| {
-            e.downcast_ref::<ToolError>()
-                .is_some_and(|e| e.status.code() == Some(3))
+        let q8 = matches!(model, AsrModel::Cohere2Nano | AsrModel::Cohere2);
+        let mut vulkan = assets.vulkan.as_ref();
+        let parse = |out: Vec<u8>| {
+            read_recognitions(&out, files)?
+                .into_iter()
+                .map(|r| self.passage(r))
+                .collect::<Result<Vec<_>>>()
         };
-        let run = |extended: bool| {
-            let mut command = Command::new(&assets.speech);
-            command
-                .arg("asr")
-                .arg(&assets.asr)
-                .arg("--vad")
-                .arg(&assets.vad)
-                .args(vad_args(model));
-            if extended {
-                command.args(["--max-speech-duration-s", "35", "--speech-pad-ms", "600"]);
-            } else {
-                command.args(["--max-speech-duration-s", "25"]);
-            }
-            command
-                .args([
-                    "--timestamps",
-                    "--transcript-mode",
-                    "verbatim",
-                    "--format",
-                    "json",
-                    "--language",
-                    language.code(),
-                ])
-                .args(files);
+        let mut run = |extended: bool| {
+            let command = cohere_command(assets, model, files, language, extended);
             // Share one Vulkan startup for single-track Q8. Never load a
             // diarizer for a personal mic. If both models don't fit together,
             // each can still run separately on the GPU with its own CPU retry.
             if extended
                 && single_track
-                && let Some(gpu) = &assets.vulkan
+                && let Some(gpu) = vulkan
             {
                 let mut joint = gpu.command(&command);
                 joint.arg("--diarize").arg(&assets.diarizer);
-                match self.run_inference(joint) {
+                match self.run_inference(joint).and_then(parse) {
                     Ok(out) => return Ok(out),
                     Err(e) if output_limit(&e) => return Err(e),
                     Err(_) => {
@@ -292,44 +326,44 @@ impl<F: Fn(Event)> Recorder<F> {
                     }
                 }
             }
-            self.inference(command, &mut assets.vulkan.as_ref())
+            // A capped Q8 result needs shorter regions, even on a working GPU.
+            self.inference_with_fallback(command, &mut vulkan, |e| !q8 || !output_limit(e))
+                .and_then(parse)
         };
-        let extended = matches!(model, AsrModel::Cohere2Nano | AsrModel::Cohere2);
-        // speech.cpp exits with 3 if any region reached the output limit.
-        // Retry with the previous boundaries to recover the full text.
-        let out = match run(extended) {
-            Err(e) if extended && output_limit(&e) => {
+        match run(q8) {
+            Err(e) if q8 && output_limit(&e) => {
                 self.cancel.check()?;
                 self.warn("Speech output limit reached. Retrying with shorter regions");
-                run(false)?
+                run(false)
             }
-            result => result?,
-        };
-        read_recognitions(&out, files)?
-            .into_iter()
-            .map(|r| self.passage(r))
-            .collect()
+            result => result,
+        }
     }
 
     /// Prefer word timing, then sentence timing, then untimed text.
     fn passage(&self, result: Recognition) -> Result<Passage> {
-        ensure!(
-            result.stop == "complete",
-            "transcription stopped early ({})",
-            result.stop
-        );
         if result.text.trim().is_empty() {
             return Ok(Passage::Timed(vec![], None));
         }
+        let intervals = if result.regions.is_empty() {
+            None
+        } else {
+            let segments = result
+                .regions
+                .into_iter()
+                .flat_map(|r| r.speakers)
+                .collect();
+            Some(Diarization { segments }.validated()?)
+        };
         let complete = |words: &[Word]| {
             let text: String = words.iter().map(|w| w.text.as_str()).collect();
             text.split_whitespace().eq(result.text.split_whitespace())
         };
         if complete(&result.tokens) {
-            Ok(Passage::Timed(result.tokens, result.regions))
+            Ok(Passage::Timed(result.tokens, intervals))
         } else if complete(&result.segments) {
             self.warn("Using sentence timing because word timing is incomplete");
-            Ok(Passage::Timed(result.segments, result.regions))
+            Ok(Passage::Timed(result.segments, intervals))
         } else {
             self.warn("Missing timing. Keeping text without guessing timestamps");
             Ok(Passage::Untimed(result.text))
@@ -380,7 +414,7 @@ impl<F: Fn(Event)> Recorder<F> {
     }
 
     /// Diarize a whole track in one pass to keep speaker numbers across pauses.
-    fn diarize(&self, assets: &SpeechAssets, wav: &Path) -> Result<Diarization> {
+    fn diarize(&self, assets: &SpeechAssets, wav: &Path) -> Result<Vec<Interval>> {
         let mut command = Command::new(&assets.speech);
         command
             .arg("diarize")
@@ -388,8 +422,10 @@ impl<F: Fn(Event)> Recorder<F> {
             .args(["--format", "json"])
             .arg(wav);
         let mut gpu = assets.vulkan.as_ref();
-        serde_json::from_slice(&self.inference(command, &mut gpu)?)
-            .context("reading speech.cpp diarization output")
+        serde_json::from_slice::<Diarization>(&self.inference(command, &mut gpu)?)
+            .map_err(|e| json_error(&e))
+            .context("reading speech.cpp diarization output")?
+            .validated()
     }
 }
 
@@ -487,10 +523,7 @@ mod tests {
     use std::cell::Cell;
 
     fn transcribe(input: &str, system: Option<&str>, shared_mic: bool) -> (Transcription, String) {
-        let assets = SpeechAssets::stub(Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/speech.sh"
-        )));
+        let assets = SpeechAssets::stub();
         let work = assets.speech.parent().unwrap();
         let events = Cell::new(0);
         let recorder = Recorder::new(Settings::new(work), Cancellation::default(), |event| {
@@ -502,9 +535,10 @@ mod tests {
             shared_mic,
             ..Meeting::default()
         };
-        let result = recorder
-            .transcribe(&assets, Path::new(input), system.map(Path::new), &job, work)
+        let tracks = recorder
+            .speech_tracks(Path::new(input), system.map(Path::new))
             .unwrap();
+        let result = recorder.transcribe(&assets, &tracks, &job, work).unwrap();
         let calls = fs::read_to_string(assets.speech.with_extension("calls")).unwrap_or_default();
         assert_eq!(events.get(), calls.lines().count());
         (result, calls)
@@ -512,10 +546,7 @@ mod tests {
 
     #[test]
     fn combined_gpu_pass_uses_word_times_and_falls_back_to_separate_steps() -> Result<()> {
-        let mut assets = SpeechAssets::stub(Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/speech.sh"
-        )));
+        let mut assets = SpeechAssets::stub();
         let work = assets.speech.parent().unwrap();
         let warnings = Cell::new(0);
         let events = Cell::new(0);
@@ -531,7 +562,8 @@ mod tests {
             );
         assets.vulkan = recorder.speech_gpu(assets.speech.clone())?;
         let run = |wav: &str, system| {
-            recorder.transcribe(&assets, Path::new(wav), system, &Meeting::default(), work)
+            let tracks = recorder.speech_tracks(Path::new(wav), system)?;
+            recorder.transcribe(&assets, &tracks, &Meeting::default(), work)
         };
         let calls = assets.speech.with_extension("calls");
         let combined = run("combined.wav", None)?;
@@ -548,6 +580,9 @@ mod tests {
         assert_eq!(warnings.get(), 1);
         assert_eq!(events.get(), 3);
         assert_eq!(fs::read_to_string(calls)?, "system.wav\nmic.wav\n");
+        let recovered = run("malformed.wav", None)?;
+        assert_eq!(recovered.turns[0].speaker, Some(1));
+        assert_eq!(warnings.get(), 2);
         Ok(())
     }
 
@@ -587,36 +622,32 @@ mod tests {
 
     #[test]
     fn digital_silence_skips_inference_and_keeps_track_identity_and_audio() -> Result<()> {
-        let mut assets = SpeechAssets::stub(Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/speech.sh"
-        )));
-        let work = assets.speech.parent().unwrap().to_owned();
+        let assets = SpeechAssets::stub();
+        let work = assets.speech.parent().unwrap();
         let empty = work.join("zeros.wav");
         let mut data = crate::wav::wav_header(32000).to_vec();
         data.resize(data.len() + 32000, 0);
         fs::write(&empty, &data)?;
         let warnings = Cell::new(0);
-        let recorder = Recorder::new(Settings::new(&work), Cancellation::default(), |event| {
+        let recorder = Recorder::new(Settings::new(work), Cancellation::default(), |event| {
             if matches!(event, Event::Warning { .. }) {
                 warnings.set(warnings.get() + 1);
             }
         });
-        let job = Meeting::default();
-        let mic = recorder.transcribe(&assets, Path::new("mic.wav"), Some(&empty), &job, &work)?;
+        let run = |mic: &Path, system: &Path| {
+            let tracks = recorder.speech_tracks(mic, Some(system))?;
+            recorder.transcribe(&assets, &tracks, &Meeting::default(), work)
+        };
+        let mic = run(Path::new("mic.wav"), &empty)?;
         assert!(mic.turns.iter().all(|turn| turn.speaker == Some(0)));
         assert!(!mic.turns.is_empty() && !mic.speech_on_all_tracks);
-        let playback =
-            recorder.transcribe(&assets, &empty, Some(Path::new("system.wav")), &job, &work)?;
+        let playback = run(&empty, Path::new("system.wav"))?;
         assert!(!playback.turns.is_empty() && !playback.speech_on_all_tracks);
         assert_eq!(
             fs::read_to_string(assets.speech.with_extension("calls"))?,
             "system.wav\n"
         );
-        assets.speech = work.join("missing");
-        let silent = recorder.transcribe(&assets, &empty, None, &job, &work)?;
-        assert!(silent.turns.is_empty() && !silent.speech_on_all_tracks);
-        assert_eq!(warnings.get(), 3);
+        assert_eq!(warnings.get(), 2);
         assert_eq!(fs::read(empty)?, data);
         Ok(())
     }
@@ -650,10 +681,7 @@ mod tests {
 
     #[test]
     fn output_limit_discards_partial_text_and_retries_with_shorter_regions() {
-        let assets = SpeechAssets::stub(Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/speech.sh"
-        )));
+        let assets = SpeechAssets::stub();
         for model in [
             AsrModel::Cohere2,
             AsrModel::Cohere2Nano,
@@ -675,6 +703,29 @@ mod tests {
             assert!(matches!(&tracks[..], [Passage::Untimed(text)] if text == "Recovered"));
             assert_eq!(retried.get(), model != AsrModel::Cohere2F16);
         }
+    }
+
+    #[test]
+    fn vulkan_output_limit_shortens_regions_before_any_cpu_retry() -> Result<()> {
+        for paired in [true, false] {
+            let mut assets = SpeechAssets::stub();
+            let recorder = Recorder::new(Settings::new("cache"), Cancellation::default(), |_| {});
+            assets.vulkan = recorder.speech_gpu(assets.speech.clone())?;
+            let mut files = vec![Path::new("limit.wav")];
+            if paired {
+                files.push(Path::new("system.wav"));
+            }
+            let results = recorder.cohere(&assets, &files, Language::Auto, !paired)?;
+            assert!(matches!(&results[0], Passage::Untimed(text) if text == "Recovered"));
+            let calls = fs::read_to_string(assets.speech.with_extension("asr"))?;
+            let calls: Vec<_> = calls.lines().collect();
+            assert_eq!(calls.len(), 2, "{calls:?}");
+            assert!(calls.iter().all(|args| args.contains("--device Vulkan0")));
+            assert_eq!(calls[0].contains("--diarize"), !paired);
+            assert!(!calls[1].contains("--diarize"));
+            assert!(calls[1].contains("--max-speech-duration-s 25"));
+        }
+        Ok(())
     }
 
     #[test]
@@ -706,6 +757,9 @@ mod tests {
     fn malformed_output_is_reported_without_quoting_speech() {
         let track = Path::new("mic.wav");
         let recognition = br#"{"file":"mic.wav","stop":"complete","text":["secret plan"]}"#;
+        let stopped = br#"{"file":"mic.wav","stop":"secret plan","text":"partial"}"#;
+        let error = read_recognitions(stopped, &[track]).err().unwrap();
+        assert!(!format!("{error:#}").contains("secret"));
         let whisper = br#"{"transcription":[{"offsets":"secret plan","text":""}]}"#;
         for error in [
             read_recognitions(recognition, &[track]).err().unwrap(),

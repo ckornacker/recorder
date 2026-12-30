@@ -7,7 +7,6 @@ mod windows;
 
 use crate::{
     Event, Language, Meeting, Recorder, SummaryModel,
-    assets::SummaryAssets,
     process::json_error,
     speech::{Turn, speaker_id},
     text::{contains_deadline, contains_words, is_question, word_count},
@@ -299,14 +298,20 @@ enum Validation<T> {
 impl<F: Fn(Event)> Recorder<F> {
     pub(super) fn summarize(
         &self,
-        assets: &SummaryAssets,
+        gpu_name: Option<String>,
         work: &Path,
         job: &Meeting,
         turns: &[Turn],
     ) -> Result<Notes> {
+        if turns.is_empty() {
+            return Ok(Notes {
+                language: notes_language(job, job.language),
+                ..Notes::default()
+            });
+        }
+        let assets = self.summary_assets(gpu_name)?;
         // Only Linux has this file, so other systems never warn.
-        if !turns.is_empty()
-            && self.settings.writer() == SummaryModel::Qwen4_35bA3b
+        if self.settings.writer() == SummaryModel::Qwen4_35bA3b
             && fs::read_to_string("/proc/meminfo").is_ok_and(|info| low_memory(&info))
         {
             self.warn("Qwen4 35B-A3B needs about 24 GB of memory and may be very slow. Try --summary-model gemma4-e4b on this machine");
@@ -509,12 +514,6 @@ impl<F: Fn(Event)> Recorder<F> {
         turns: &[Turn],
         mut generate: impl FnMut(Request) -> Result<Vec<u8>>,
     ) -> Result<Notes> {
-        if turns.is_empty() {
-            return Ok(Notes {
-                language: notes_language(job, job.language),
-                ..Notes::default()
-            });
-        }
         let mut schema: Value = serde_json::from_str(include_str!("../notes.schema.json"))?;
         // The small writer tends to fill every available slot, repeating
         // tasks and overstating tentative remarks on very short calls.

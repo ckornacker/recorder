@@ -28,7 +28,7 @@ because both devices must deliver audio first.
 | `verifying` | `file` | Checking a cached file |
 | `download` | `file`, `bytes`, `total` | Download progress |
 | `vulkan` | `device` | GPU selected for the next step |
-| `transcribing` | `track` for paired audio | `mic` or `system`. Both tracks run as one step. |
+| `transcribing` | `track` for paired audio | `mic` or `system`. Both tracks run as one step. Recorder skips digitally silent tracks and emits a warning for each. |
 | `diarizing` | | Assigning speakers, once per track that needs it. In a combined Vulkan pass, speaker detection already ran during `transcribing`. |
 | `transcript` | `path`, `turns` | Transcript saved |
 | `summarizing` | `part`, `total` | Progress across notes steps |

@@ -19,8 +19,8 @@ and Whisper unchanged.
 ## Consequences
 
 Longer regions can use more memory or exhaust the output budget. If
-that limit is reached, discard the partial transcript and retry once
-with the previous 25-second cap and 300 ms of padding.
+that limit is reached, discard the partial transcript and retry once on
+the same device with the previous 25-second cap and 300 ms of padding.
 
 The tuning samples were small and synthetic. Some languages regressed
 on the short checks.

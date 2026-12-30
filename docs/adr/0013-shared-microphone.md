@@ -32,5 +32,6 @@ run can use the numbers from the transcript to name speakers.
 
 If the room uses loudspeakers, the microphone can pick up the call.
 Remote speech can then appear twice under different speaker numbers.
-Use a speakerphone with echo cancellation or select an echo-cancelled
-PipeWire source with `--mic`. Recorder itself does no echo cancellation.
+Use a speakerphone with echo cancellation, select an echo-cancelled
+PipeWire source with `--mic` or enable [echo cancellation](0016-echo-cancellation.md)
+in Recorder.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 800" role="img" aria-labelledby="title desc">
   <title id="title">Recorder architecture</title>
-  <desc id="desc">Frontends such as the GNOME Shell extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library. It captures, decodes, transcribes, writes notes and exports Markdown. It runs a capture backend (PipeWire on Linux), FFmpeg, speech.cpp, CrispASR and llama.cpp as separate local processes. Only models and runtimes are downloaded, from Hugging Face and GitHub. Recorder verifies downloads with SHA-256 and private speech.cpp copies with BLAKE3.</desc>
+  <desc id="desc">Frontends such as the GNOME Shell extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library. It captures and decodes audio, optionally cancels microphone echo with Sonora, transcribes, writes notes and exports Markdown. It runs a capture backend (PipeWire on Linux), FFmpeg, speech.cpp, CrispASR and llama.cpp as separate local processes. Only models and runtimes are downloaded, from Hugging Face and GitHub. Recorder verifies downloads with SHA-256 and private speech.cpp copies with BLAKE3.</desc>
   <style>
     text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
     .name { font-size: 16px; font-weight: 600; text-anchor: middle; }
@@ -76,8 +76,9 @@
   <text class="name" x="140" y="324">Capture</text>
   <text class="note" x="140" y="345">mic and playback</text>
   <rect class="step" x="237" y="294" width="146" height="68" rx="6"/>
-  <text class="name" x="310" y="324">Decode</text>
-  <text class="note" x="310" y="345">to mono WAV</text>
+  <text class="name" x="310" y="316">Decode</text>
+  <text class="note" x="310" y="335">Optional Sonora</text>
+  <text class="note" x="310" y="351">echo cancellation</text>
   <rect class="step" x="407" y="294" width="146" height="68" rx="6"/>
   <text class="name" x="480" y="324">Transcribe</text>
   <text class="note" x="480" y="345">words, speakers</text>
@@ -104,7 +105,7 @@
   <text class="note" x="140" y="485">PipeWire on Linux</text>
   <rect class="box optional" x="237" y="434" width="146" height="74" rx="6"/>
   <text class="name" x="310" y="463">FFmpeg</text>
-  <text class="note" x="310" y="485">only for non-WAV</text>
+  <text class="note" x="310" y="485">format conversion</text>
   <rect class="group" x="397" y="434" width="166" height="152" rx="6"/>
   <rect class="box" x="407" y="444" width="146" height="70" rx="6"/>
   <text class="name" x="480" y="467">speech.cpp</text>

@@ -655,6 +655,10 @@ mod tests {
     #[test]
     fn retention_counts_speech_on_each_track_even_without_attribution() {
         for shared in [false, true] {
+            let job = Meeting {
+                shared_mic: shared,
+                ..Meeting::default()
+            };
             let mic_call = if shared { "mic.wav\n" } else { "" };
             let both = format!("{mic_call}system.wav\n");
             for (mic, system, keep, expected_calls) in [
@@ -666,11 +670,11 @@ mod tests {
                 let (result, calls) = transcribe(mic, Some(system), shared);
                 assert_eq!(calls, expected_calls);
                 assert_eq!(
-                    retention_reason(result.speech_on_all_tracks, false).is_some(),
+                    retention_reason(&job, result.speech_on_all_tracks, false).is_some(),
                     keep,
                     "{mic}, {system}, shared={shared}"
                 );
-                assert!(retention_reason(result.speech_on_all_tracks, true).is_some());
+                assert!(retention_reason(&job, result.speech_on_all_tracks, true).is_some());
                 if mic == "untimed.wav" {
                     assert_eq!(result.turns[0].speaker, (!shared).then_some(0));
                     assert_eq!(result.turns[1].speaker, None);

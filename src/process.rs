@@ -108,18 +108,20 @@ fn llama_device(list: &str, description: &str) -> Option<String> {
 }
 
 impl<F: Fn(Event)> Recorder<F> {
-    /// Convert the input to a 16 kHz mono WAV. Existing WAV files are used as is.
-    pub(crate) fn decode(&self, input: &Path, work: &Path, filename: &str) -> Result<PathBuf> {
+    /// Speech runtimes accept other WAV formats. Echo cancellation needs 16 kHz mono PCM.
+    pub(crate) fn decode(&self, input: &Path, wav: PathBuf, require_pcm: bool) -> Result<PathBuf> {
         self.emit(Event::Decoding);
         let path = input.canonicalize()?;
         let mut header = [0; 12];
         File::open(&path)?
             .read_exact(&mut header)
             .context("empty or incomplete audio file")?;
-        if &header[..4] == b"RIFF" && &header[8..] == b"WAVE" {
+        if &header[..4] == b"RIFF"
+            && &header[8..] == b"WAVE"
+            && (!require_pcm || crate::wav::pcm(&path).is_ok())
+        {
             return Ok(path);
         }
-        let wav = work.join(filename);
         self.execute(
             Command::new("ffmpeg")
                 .args([
@@ -142,9 +144,12 @@ impl<F: Fn(Event)> Recorder<F> {
                     "-c:a",
                     "pcm_s16le",
                 ])
+                // Omit FFmpeg's encoder tag so converted tracks can also
+                // use the native WAV silence check before echo cancellation.
+                .args(require_pcm.then_some("-bitexact"))
                 .arg(&wav),
         )
-        .context("decoding audio. Install FFmpeg or provide a PCM WAV file")?;
+        .context("decoding audio. Install FFmpeg or provide a 16 kHz mono 16-bit PCM WAV file")?;
         ensure!(wav.metadata()?.len() > 44, "no audio samples");
         Ok(wav)
     }

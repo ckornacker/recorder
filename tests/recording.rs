@@ -88,7 +88,13 @@ fn lists_devices_without_capturing_or_loading_models() {
 fn disabling_both_exports_always_keeps_audio_and_skips_models() {
     let dir = tempfile::tempdir().unwrap();
     let out = record(dir.path())
-        .args(["--duration", "1", "--no-summary", "--no-transcript"])
+        .args([
+            "--duration",
+            "1",
+            "--no-summary",
+            "--no-transcript",
+            "--echo-cancellation",
+        ])
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
@@ -127,6 +133,7 @@ fn timer_records_separate_private_tracks_then_attempts_offline_processing() {
     assert_eq!(events[0]["sink"], "output");
     assert_eq!(events[1]["event"], "recorded");
     assert_eq!(events[2]["event"], "decoding");
+    assert!(events.iter().all(|e| e["event"] != "cancelling_echo"));
     assert!(events.iter().any(|e| e["event"] == "preparing"));
     assert!(
         events.last().unwrap()["message"]

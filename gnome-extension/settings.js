@@ -23,12 +23,16 @@ export function outputRoot(settings) {
 export function recordingOptions(settings) {
     const transcript = settings.get_boolean('export-transcript');
     const summary = settings.get_boolean('export-summary');
+    const audioOnly = !transcript && !summary;
+    const echoCancellation = !audioOnly && settings.get_boolean('echo-cancellation');
     const flags = [];
     if (!transcript)
         flags.push('--no-transcript');
     if (!summary)
         flags.push('--no-summary');
-    if (settings.get_boolean('keep-audio') || (!transcript && !summary))
+    if (echoCancellation)
+        flags.push('--echo-cancellation');
+    if (settings.get_boolean('keep-audio') || audioOnly || echoCancellation)
         flags.push('--keep-audio');
     if (settings.get_boolean('offline'))
         flags.push('--offline');

@@ -145,6 +145,8 @@ export default class RecorderPreferences extends ExtensionPreferences {
         });
         page.add(speech);
         this._language(speech, 'language', 'Spoken language', 'Detect automatically');
+        this._switch(speech, 'echo-cancellation', 'Echo cancellation',
+            'Reduce speaker playback picked up by the microphone before transcription. Quiet replies can be lost. Both original recordings are kept.');
         this._switch(speech, 'shared-mic', 'Shared microphone', 'Tell apart several people speaking into the microphone.');
         const name = new Adw.EntryRow({title: 'Your name in the transcript'});
         this._settings.bind('mic-name', name, 'text', Gio.SettingsBindFlags.DEFAULT);
@@ -220,18 +222,20 @@ export default class RecorderPreferences extends ExtensionPreferences {
         this._directory(window, storage);
         const keep = new Adw.SwitchRow({title: 'Keep audio recordings'});
         storage.add(keep);
-        const audioOnly = () => !this._settings.get_boolean('export-transcript') && !this._settings.get_boolean('export-summary');
         const update = () => {
             language.row.sensitive = this._settings.get_boolean('export-summary');
-            keep.sensitive = !audioOnly();
-            keep.active = audioOnly() || this._settings.get_boolean('keep-audio');
-            keep.subtitle = audioOnly() ? 'Audio only. Both WAV files are kept and no models run.'
+            const audioOnly = !this._settings.get_boolean('export-transcript') && !this._settings.get_boolean('export-summary');
+            const echoCancellation = this._settings.get_boolean('echo-cancellation');
+            keep.sensitive = !audioOnly && !echoCancellation;
+            keep.active = !keep.sensitive || this._settings.get_boolean('keep-audio');
+            keep.subtitle = audioOnly ? 'Audio only. Both WAV files are kept and no models run.'
+                : echoCancellation ? 'Echo cancellation keeps both original WAV files so you can retry without it.'
                 : 'Keep both WAV files after successful export. They are always kept if processing fails.';
         };
-        for (const key of ['export-transcript', 'export-summary', 'keep-audio'])
+        for (const key of ['export-transcript', 'export-summary', 'keep-audio', 'echo-cancellation'])
             this._watch(key, update);
         keep.connect('notify::active', () => {
-            if (!audioOnly())
+            if (keep.sensitive)
                 this._settings.set_boolean('keep-audio', keep.active);
         });
     }

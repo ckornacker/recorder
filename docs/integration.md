@@ -24,6 +24,7 @@ because both devices must deliver audio first.
 | `recording` | `mic`, `sink` | Both devices deliver audio |
 | `recorded` | `mic`, `system`, `duration_ms` | Capture finished and both files are saved |
 | `decoding` | | Reading an input file |
+| `cancelling_echo` | | Processing a temporary microphone copy against playback before transcription |
 | `preparing` | `profile` | Checking models and runtimes |
 | `verifying` | `file` | Checking a cached file |
 | `download` | `file`, `bytes`, `total` | Download progress |
@@ -54,6 +55,11 @@ a job.
 On macOS, a frontend can capture audio itself and pass two aligned files with
 `recorder mic.wav --system-audio system.wav`.
 
+Offer `--echo-cancellation` only with `--record` or `--system-audio`. It defaults
+to off. It can remove quiet replies, so tell users that both original tracks
+will be kept. Audio-only jobs and pairs with a digitally silent native track
+skip the processing step. The CLI never deletes input files supplied by the caller.
+
 The [GNOME extension](../gnome-extension/recorder.js) is a complete example.
 
 ## Rust library
@@ -62,6 +68,10 @@ The [crate documentation](../src/lib.rs) has a complete example. `Recorder` runs
 each job on the calling thread, so use a worker thread. Clones of `Cancellation`
 and `StopRecording` control it from elsewhere.
 
-The caller owns the recorded files. `Outputs::audio_retention_reason` is set if
-a track had no recognized speech or part of the notes is missing. Keep the audio
-in that case.
+Set `Meeting::echo_cancellation` for `Recorder::run_tracks` to request echo
+cancellation. A single mixed recording lacks the playback reference and
+`Recorder::run` rejects that option.
+
+The caller owns the recorded files. Keep them if `Outputs::audio_retention_reason`
+is set. This happens when echo cancellation was requested, a track had no
+recognized speech or part of the notes is missing.

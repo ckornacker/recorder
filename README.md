@@ -66,7 +66,7 @@ Devices are fixed at the start. If you move a call to another output, its sound 
 
 The two tracks, `mic.wav` and `system.wav`, use about 230 MB per hour. Recorder skips digitally silent tracks in its native WAV format.
 
-Recorder normally deletes both tracks after a successful export. It keeps them if you use `--keep-audio`, if either track has no recognized speech, or if part of the notes is missing.
+Recorder normally deletes both tracks after a successful export. It keeps them if you use `--keep-audio` or `--echo-cancellation`, if either track has no recognized speech, or if part of the notes is missing.
 
 If processing fails or you cancel it, Recorder keeps the audio. To retry, choose a new output directory.
 
@@ -79,7 +79,16 @@ If processing fails or you cancel it, Recorder keeps the audio. To retry, choose
 
 The microphone counts as one person. Set their name with `--mic-name`. If several people share the microphone, use `--shared-mic` to tell them apart. Use `--speaker NUMBER=NAME` with the numbers from the transcript to name everyone else. Numbers apply to one meeting only.
 
-Use a headset if possible. With loudspeakers, the microphone also picks up the call and remote speech appears twice. Recorder does no echo cancellation, so select a speakerphone or an echo-cancelled PipeWire source in that case.
+If the microphone picks up remote voices from loudspeakers, try `--echo-cancellation` or enable **Recording → Echo cancellation** in GNOME preferences. Leave it off with headphones or a microphone that already cancels echo.
+
+```sh
+./target/release/recorder --record --echo-cancellation -o notes/call
+./target/release/recorder mic.wav --system-audio system.wav --echo-cancellation -o notes/cleaned
+```
+
+[Echo cancellation](docs/adr/0016-echo-cancellation.md) needs two aligned tracks. For saved files, install FFmpeg unless both are 16 kHz mono 16-bit PCM WAVs. Audio-only recording skips this step.
+
+**Echo cancellation is off by default.** It can remove quiet replies during overlapping speech. Recorder keeps both originals so you can [retry without it](#recorded-audio).
 
 ## GNOME Shell top bar
 
@@ -142,7 +151,7 @@ On Linux, Recorder prefers a discrete Vulkan GPU and falls back to the CPU if a 
 
 Frontends use the Recorder CLI or the Rust library. The library runs each tool as a separate local process.
 
-![Frontends such as the GNOME extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library, which captures, decodes, transcribes, writes notes and exports Markdown. It runs a capture backend (PipeWire on Linux), FFmpeg, speech.cpp, CrispASR and llama.cpp locally. Models and runtimes are downloaded from Hugging Face and GitHub.](docs/architecture.svg)
+![Frontends such as the GNOME extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library, which captures and decodes audio, optionally cancels echo with Sonora, transcribes, writes notes and exports Markdown. It runs a capture backend (PipeWire on Linux), FFmpeg, speech.cpp, CrispASR and llama.cpp locally. Models and runtimes are downloaded from Hugging Face and GitHub.](docs/architecture.svg)
 
 ## Headless integration
 
@@ -171,4 +180,4 @@ The [decision records](docs/adr/README.md) explain the design. [RESEARCH.md](RES
 
 ## License
 
-Recorder and its GNOME extension are available under the [MIT License](LICENSE). Downloaded runtimes and models have their own terms. speech.cpp, llama.cpp, CrispASR, Silero VAD and Whisper use the MIT License. Cohere Transcribe 2, Qwen and Gemma 4 use Apache 2.0. Nemotron 3 Diarization uses OpenMDW 1.1.
+Recorder and its GNOME extension are available under the [MIT License](LICENSE). Sonora uses the [BSD 3-Clause License](docs/licenses/sonora.txt). Downloaded runtimes and models have their own terms. speech.cpp, llama.cpp, CrispASR, Silero VAD and Whisper use the MIT License. Cohere Transcribe 2, Qwen and Gemma 4 use Apache 2.0. Nemotron 3 Diarization uses OpenMDW 1.1.

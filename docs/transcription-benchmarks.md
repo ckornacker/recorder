@@ -135,3 +135,19 @@ full Q8 went from seven errors to zero. On 14 short eSpeak language
 samples totaling 905 characters, character errors fell from 159 to 144
 for Nano and from 133 to 125 for full Q8. Some languages regressed,
 including Dutch for both models.
+
+## Echo cancellation
+
+With synthetic echo and no local speech, Cohere Nano and full Q8 each
+transcribed 75 extra microphone words across the English and German
+tests. With [Sonora 0.3.0](adr/0016-echo-cancellation.md), neither model
+transcribed any extra words. In a control with overlapping voices and
+no echo, both models lost a genuine one-word reply after processing.
+
+We also tested five minutes of [AMI](https://groups.inf.ed.ac.uk/ami/corpus/)
+meeting EN2004a (05:00–10:00). Each headset served in turn as the mic,
+with the other three summed as playback. We added 35% of the playback
+signal to the mic with a 180 ms delay. Nano's microphone WER fell from
+251% to 44% with Sonora. Insertions can push WER above 100%. This test
+simulates echo on one excerpt. Results may differ with real loudspeakers
+and microphones.

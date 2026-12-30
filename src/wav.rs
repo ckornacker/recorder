@@ -1,8 +1,9 @@
 //! Recorder's native 16 kHz mono PCM format.
 use crate::Cancellation;
+use hound::{SampleFormat, WavReader, WavSpec};
 use std::{
     fs::File,
-    io::{self, Read},
+    io::{self, BufReader, Read},
     path::Path,
 };
 
@@ -12,6 +13,23 @@ pub(crate) const BYTES_PER_SECOND: u64 = 2 * RATE as u64;
 pub(crate) const HEADER: u64 = 44;
 /// Largest whole number of samples that a WAV header can describe.
 pub(crate) const MAX_BYTES: u64 = (u32::MAX as u64 - 36) & !1;
+
+/// Open 16 kHz mono PCM, including WAV files with extra metadata chunks.
+pub(crate) fn pcm(path: &Path) -> anyhow::Result<WavReader<BufReader<File>>> {
+    let reader = WavReader::open(path)?;
+    let spec = WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 16,
+        sample_format: SampleFormat::Int,
+    };
+    anyhow::ensure!(reader.spec() == spec, "expected 16 kHz mono 16-bit PCM");
+    anyhow::ensure!(
+        (1..=MAX_BYTES / 2).contains(&u64::from(reader.len())),
+        "invalid sample count for PCM WAV"
+    );
+    Ok(reader)
+}
 
 pub(crate) fn wav_header(bytes: u32) -> [u8; 44] {
     let mut h = *b"RIFF....WAVEfmt ....................data....";

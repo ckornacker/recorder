@@ -61,6 +61,9 @@ struct Args {
     /// Tell apart people who share the microphone
     #[arg(long, requires = "paired", conflicts_with_all = ["prepare", "mic_name"])]
     shared_mic: bool,
+    /// Reduce playback echo on the microphone before transcription. Keeps both original tracks
+    #[arg(long, requires = "paired", conflicts_with = "prepare")]
+    echo_cancellation: bool,
     /// Name of the microphone speaker for paired audio [default: a label in the output language]
     #[arg(long, value_parser = mic_name, requires = "paired", conflicts_with = "prepare")]
     mic_name: Option<String>,
@@ -192,6 +195,7 @@ fn display(event: Event, json: bool) {
         }
         Event::Ready => eprintln!("Ready for offline use"),
         Event::Decoding => eprintln!("Reading audio"),
+        Event::CancellingEcho => eprintln!("Cancelling microphone echo"),
         Event::Devices { devices } => {
             for device in devices {
                 println!(
@@ -326,6 +330,7 @@ fn run(args: Args, cancel: Cancellation) -> Result<()> {
         language: args.language,
         summary_language: args.summary_language,
         shared_mic: args.shared_mic,
+        echo_cancellation: args.echo_cancellation,
         names: args.speaker.into_iter().chain(mic_name).collect(),
     };
     let outputs = match system {

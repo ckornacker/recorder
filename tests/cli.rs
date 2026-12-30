@@ -207,6 +207,8 @@ fn recording_modes_cannot_be_combined_accidentally() {
         &["--shared-mic", "input.wav"],
         &["--shared-mic", "--record", "--mic-name", "Lea"],
         &["--shared-mic", "--prepare"],
+        &["--echo-cancellation", "input.wav"],
+        &["--echo-cancellation", "--prepare"],
         &["--list-devices", "--record"],
         &["--list-devices", "--prepare"],
         &["--capabilities", "--record"],

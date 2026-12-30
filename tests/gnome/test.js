@@ -92,16 +92,25 @@ try {
     const personal = recordingOptions(settings).flags;
     assert(!personal.includes('--shared-mic') && personal.includes(`--mic-name=${savedName}`),
         'personal microphone restores the saved name');
+    values['export-transcript'] = true;
+    const unprocessed = recordingOptions(settings).flags;
+    values['echo-cancellation'] = true;
+    assert(!unprocessed.includes('--echo-cancellation') && !unprocessed.includes('--keep-audio'),
+        'echo cancellation is opt-in and applies to the next recording');
     for (const [name, transcript, summary] of [
         ['audio-only', false, false], ['transcript-only', true, false], ['summary-only', false, true],
     ]) {
         values['export-transcript'] = transcript;
         values['export-summary'] = summary;
         const options = recordingOptions(settings);
+        assert(options.flags.includes('--echo-cancellation') === (transcript || summary) &&
+            options.flags.includes('--keep-audio'), 'echo cancellation and retention for ' + name);
         const result = await exercise(name, options);
         assert(result.job.phase === 'complete' && result.job.hasTranscript === transcript &&
             result.job.hasSummary === summary, name);
     }
+    values['echo-cancellation'] = false;
+    assert(!recordingOptions(settings).flags.includes('--keep-audio'), 'restore saved retention setting');
     values['asr-model'] = 'whisper-turbo';
     values['summary-model'] = 'gemma4-e4b';
     const overrides = recordingOptions(settings).flags;

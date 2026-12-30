@@ -56,8 +56,8 @@ Face account.
 - **Capture on macOS** with [Core Audio process taps](https://developer.apple.com/documentation/CoreAudio/capturing-system-audio-with-core-audio-taps).
 - **Capture a single app** instead of the whole output. A browser stream can
   still include other tabs.
-- **Echo cancellation and clock drift correction**, using playback as the
-  reference for the microphone.
+- **Clock drift correction** for long recordings where the microphone and
+  playback drift apart. Test how drift affects [echo cancellation](docs/adr/0016-echo-cancellation.md).
 - **Live captions** as a draft that the final transcript replaces.
 - **Suggest names for returning voices** with speaker embeddings such as
   [ReDimNet2+](https://huggingface.co/lab260/redimnet2-plus). Require consent

@@ -26,6 +26,7 @@
 //! # }
 //! ```
 mod assets;
+mod echo;
 mod language;
 mod markdown;
 mod models;
@@ -162,6 +163,9 @@ pub struct Meeting {
     pub summary_language: Language,
     /// Tell apart people sharing the microphone. Ignored by [`Recorder::run`].
     pub shared_mic: bool,
+    /// Reduce playback leakage before transcription. Requires [`Recorder::run_tracks`].
+    /// Keep both original tracks so the meeting can be processed again.
+    pub echo_cancellation: bool,
     /// Display names by speaker number. A personal microphone is speaker 0.
     /// Other speakers use 1 to 8, or 1 to 16 with a shared microphone.
     pub names: BTreeMap<u8, String>,
@@ -267,6 +271,7 @@ pub enum Event {
         duration_ms: u64,
     },
     Decoding,
+    CancellingEcho,
     Transcribing {
         #[serde(skip_serializing_if = "Option::is_none")]
         track: Option<Track>,
@@ -400,6 +405,10 @@ impl<F: Fn(Event)> Recorder<F> {
 
     fn process(&self, job: &Meeting, system: Option<&Path>) -> Result<Outputs> {
         self.cancel.check()?;
+        ensure!(
+            !job.echo_cancellation || system.is_some(),
+            "echo cancellation requires separate microphone and system audio"
+        );
         for path in std::iter::once(job.input.as_path()).chain(system) {
             ensure!(path.is_file(), "expected an audio file: {}", path.display());
         }
@@ -420,11 +429,22 @@ impl<F: Fn(Event)> Recorder<F> {
             .prefix("recorder-")
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()?;
-        let audio = self.decode(&job.input, work.path(), "audio.wav")?;
-        let playback = system
-            .map(|p| self.decode(p, work.path(), "system.wav"))
-            .transpose()?;
-        let tracks = self.speech_tracks(&audio, playback.as_deref())?;
+        let decode = |input: &Path, name: &str| {
+            self.decode(input, work.path().join(name), job.echo_cancellation)
+        };
+        let audio = decode(&job.input, "audio.wav")?;
+        let playback = system.map(|p| decode(p, "system.wav")).transpose()?;
+        let mut tracks = self.speech_tracks(&audio, playback.as_deref())?;
+        let cleaned;
+        if job.echo_cancellation
+            && let [(mic, _), (system, _)] = tracks.as_slice()
+        {
+            self.emit(Event::CancellingEcho);
+            cleaned = work.path().join("mic-clean.wav");
+            echo::cancel_echo(mic, system, &cleaned, &self.cancel)
+                .context("cancelling microphone echo")?;
+            tracks = self.speech_tracks(&cleaned, Some(system))?;
+        }
         let (transcription, gpu_name) = if tracks.is_empty() {
             (speech::Transcription::default(), None)
         } else {
@@ -466,20 +486,26 @@ impl<F: Fn(Event)> Recorder<F> {
             )?;
         }
         outputs.audio_retention_reason =
-            retention_reason(transcription.speech_on_all_tracks, notes_incomplete);
+            retention_reason(job, transcription.speech_on_all_tracks, notes_incomplete);
         self.emit(Event::Complete(outputs.clone()));
         Ok(outputs)
     }
 }
 
-fn retention_reason(speech_on_all_tracks: bool, notes_incomplete: bool) -> Option<&'static str> {
+fn retention_reason(
+    job: &Meeting,
+    speech_on_all_tracks: bool,
+    notes_incomplete: bool,
+) -> Option<&'static str> {
     match (speech_on_all_tracks, notes_incomplete) {
         (false, true) => {
             Some("no speech was recognized on at least one track and notes are incomplete")
         }
         (false, false) => Some("no speech was recognized on at least one track"),
         (true, true) => Some("notes are incomplete because a window was skipped"),
-        (true, false) => None,
+        (true, false) => job
+            .echo_cancellation
+            .then_some("echo cancellation was requested"),
     }
 }
 
@@ -540,7 +566,10 @@ mod tests {
         let single = recorder.run(&job)?;
         job.output = dir.path().join("pair");
         let pair = recorder.run_tracks(&job, &system)?;
-        for output in [single, pair] {
+        job.output = dir.path().join("echo");
+        job.echo_cancellation = true;
+        let echo = recorder.run_tracks(&job, &system)?;
+        for output in [single, pair, echo] {
             assert!(output.audio_retention_reason.is_some());
             assert!(
                 fs::read_to_string(output.transcript.unwrap())?.contains("No speech detected.")
@@ -550,6 +579,44 @@ mod tests {
             );
         }
         assert!(!cache.exists());
+        assert_eq!(fs::read(job.input)?, data);
+        assert_eq!(fs::read(system)?, data);
+        Ok(())
+    }
+
+    #[test]
+    fn echo_cancellation_requires_a_pair_and_can_stop_before_inference() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let job = Meeting {
+            input: dir.path().join("mic.wav"),
+            output: dir.path().join("exports"),
+            echo_cancellation: true,
+            ..Meeting::default()
+        };
+        let system = dir.path().join("system.wav");
+        let mut data = wav::wav_header(3200).to_vec();
+        data.resize(data.len() + 3200, 1);
+        fs::write(&job.input, &data)?;
+        fs::write(&system, &data)?;
+        let cancel = Cancellation::default();
+        let cache = dir.path().join("cache");
+        let mut settings = Settings::new(&cache);
+        settings.offline = true;
+        let recorder = Recorder::new(settings, cancel.clone(), |event| match event {
+            Event::Decoding => (),
+            Event::CancellingEcho => cancel.cancel(),
+            _ => panic!("unexpected event {event:?}"),
+        });
+        assert!(
+            recorder
+                .run(&job)
+                .unwrap_err()
+                .to_string()
+                .contains("separate")
+        );
+        let error = recorder.run_tracks(&job, &system).unwrap_err();
+        assert_eq!(error.root_cause().to_string(), "cancelled");
+        assert!(!cache.exists() && !job.output.exists());
         assert_eq!(fs::read(job.input)?, data);
         assert_eq!(fs::read(system)?, data);
         Ok(())
@@ -624,10 +691,17 @@ mod tests {
 
     #[test]
     fn retention_requires_speech_on_each_track_and_complete_notes_to_discard() {
-        assert!(retention_reason(false, false).is_some());
-        assert!(retention_reason(false, true).is_some());
-        assert!(retention_reason(true, false).is_none());
-        let reason = retention_reason(true, true);
+        let mut job = Meeting::default();
+        assert!(retention_reason(&job, false, false).is_some());
+        assert!(retention_reason(&job, false, true).is_some());
+        assert!(retention_reason(&job, true, false).is_none());
+        job.echo_cancellation = true;
+        assert!(
+            retention_reason(&job, true, false)
+                .unwrap()
+                .contains("echo cancellation")
+        );
+        let reason = retention_reason(&job, true, true);
         assert!(reason.unwrap().contains("incomplete"));
         let outputs = Outputs {
             transcript: Some("transcript.md".into()),

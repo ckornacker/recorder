@@ -11,7 +11,8 @@ summary can otherwise waste a successful recording or transcription.
 
 Stopping capture starts the requested processing. Cancelling aborts the job.
 The [CLI](../../src/main.rs) retains recoverable audio after failure or
-cancellation. Audio-only mode always keeps both tracks. For other recordings
+cancellation. Audio-only mode and [echo cancellation](0016-echo-cancellation.md)
+always keep both tracks. For other recordings
 the CLI discards captured audio only when all requested exports succeed,
 both tracks have recognized speech, no [notes window](0010-independent-note-windows.md)
 was skipped and the user has not requested retention. Automatic retention

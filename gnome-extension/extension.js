@@ -14,6 +14,8 @@ import {executable, outputRoot, profileLabel, recordingOptions} from './settings
 
 function progress(stage) {
     switch (stage?.event) {
+    case 'cancelling_echo':
+        return 'Cancelling microphone echo…';
     case 'preparing':
     case 'verifying':
         return 'Checking models…';

@@ -97,6 +97,10 @@
       <default>false</default>
       <summary>Shared microphone</summary>
     </key>
+    <key name="echo-cancellation" type="b">
+      <default>false</default>
+      <summary>Reduce playback echo on the microphone before transcription</summary>
+    </key>
     <key name="mic-name" type="s">
       <default>''</default>
       <summary>Microphone speaker label</summary>

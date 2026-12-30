@@ -65,6 +65,12 @@ microphone's display name and either the selected output's display name or `all
 outputs`. The latter follows changes to the default output. Idle playback can
 produce no callbacks. A `warning` about silent playback does not stop capture.
 
+By default the [macOS CLI](../src/identity.rs) re-executes so it can request
+access under its own name. To have your app own both prompts, declare
+`NSMicrophoneUsageDescription` and `NSAudioCaptureUsageDescription` in its
+`Info.plist`. Set `RECORDER_DISCLAIMED=1` in the recording child's environment.
+This skips the re-exec and keeps the app responsible for access.
+
 Frontends that capture audio themselves can pass two aligned files with
 `recorder mic.wav --system-audio system.wav`.
 
@@ -73,7 +79,8 @@ to off. It can remove quiet replies, so tell users that both original tracks
 will be kept. Audio-only jobs and pairs with a digitally silent native track
 skip the processing step. The CLI never deletes input files supplied by the caller.
 
-The [GNOME extension](../gnome-extension/recorder.js) is a complete example.
+See the [GNOME extension](../gnome-extension/recorder.js) and the
+[macOS menu bar app](../macos-app/Sources/RecorderJob.swift) for complete examples.
 
 ## Rust library
 
@@ -83,8 +90,7 @@ and `StopRecording` control it from elsewhere.
 
 A macOS app that calls `Recorder::capture` directly needs both
 `NSMicrophoneUsageDescription` and `NSAudioCaptureUsageDescription` in its
-own `Info.plist`. The [CLI](../src/identity.rs) takes responsibility for
-its own permission prompts. The library leaves that to the embedding app.
+own `Info.plist`. The library leaves permission ownership to the embedding app.
 
 Set `Meeting::echo_cancellation` for `Recorder::run_tracks` to request echo
 cancellation. A single mixed recording lacks the playback reference and

@@ -1,6 +1,6 @@
 # Recorder
 
-Records meetings or processes existing audio, and writes a speaker transcript and meeting notes that link back to it. Speech recognition and notes run locally. Use it from the command line, from the GNOME top bar or as a Rust library.
+Records meetings or processes existing audio, and writes a speaker transcript and meeting notes that link back to it. Speech recognition and notes run locally. Use the command line, the GNOME top bar, the macOS menu bar or the Rust library.
 
 See the example [notes](examples/summary.md) and [transcript](examples/transcript.md).
 
@@ -96,7 +96,7 @@ If processing fails or you cancel it, Recorder keeps the audio. To retry, choose
 
 The microphone counts as one person. Set their name with `--mic-name`. If several people share the microphone, use `--shared-mic` to tell them apart. Use `--speaker NUMBER=NAME` with the numbers from the transcript to name everyone else. Numbers apply to one meeting only.
 
-If the microphone picks up remote voices from loudspeakers, try `--echo-cancellation` or enable **Recording → Echo cancellation** in GNOME preferences. Leave it off with headphones or a microphone that already cancels echo.
+If the microphone picks up remote voices from loudspeakers, try `--echo-cancellation` or enable **Recording → Echo cancellation** in GNOME Preferences or macOS Settings. Leave it off with headphones or a microphone that already cancels echo.
 
 ```sh
 ./target/release/recorder --record --echo-cancellation -o notes/call
@@ -127,6 +127,27 @@ Locking the screen disables the extension and stops the recording. The CLI finis
 
 Rerun the installer after updates. To uninstall, run `gnome-extensions uninstall meeting-recorder@ckornacker.github.io` and delete `~/.local/lib/meeting-recorder`. Models and meetings remain on disk.
 
+## macOS menu bar
+
+The [Recorder app](macos-app/) is new and only lightly tested. It needs Apple Silicon, macOS 15 or later and the [build tools](#quick-start) plus Swift 6. The Command Line Tools for Xcode are enough.
+
+```sh
+./scripts/macos-app.sh install
+open "$HOME/Applications/Recorder.app"
+```
+
+Choose **Start Recording** from the microphone menu. On first use, allow **Recorder** to use the microphone and system audio. See [macOS permissions](#macos) to change access. The timer appears when capture starts. **Stop Recording** starts processing. **Cancel Processing** keeps the recorded audio.
+
+Meetings go in dated folders under `~/Recorder`. In **Settings… → General**, choose a local folder, select exports or enable **Open at login**. Avoid folders that sync to the cloud. Choose devices in **Recording** and models in **Models**. Changes apply to the next meeting, including **Profile** and **Offline Only** in the menu.
+
+The app asks about notifications after the first recording ends. Click a notification to open the summary, the transcript if there is no summary, or the meeting folder in Finder if neither export exists. Notifications are optional. The menu shows progress, errors and the last meeting’s files.
+
+The app prevents idle sleep during a job. Locking the screen leaves recording on. Quitting stops capture and lets the CLI finish in the background. Reopen the app and check the menu for the last meeting's exports.
+
+To update, quit the app and rerun the installer. The app is signed ad hoc, so macOS may ask for permissions again after a rebuild.
+
+To uninstall, turn off **Open at login**, quit and move `~/Applications/Recorder.app` to the Trash. Run `defaults delete io.github.ckornacker.recorder-app` to remove its settings. Meetings and cached models remain on disk.
+
 ## Model profiles
 
 | `--profile` | Transcription | Notes | Correction review | Model download |
@@ -135,7 +156,7 @@ Rerun the installer after updates. To uninstall, run `gnome-extensions uninstall
 | `recommended` (default) | Cohere Transcribe 2 Q8 | Gemma 4 E4B IT | Qwen3.5 9B | 13.06 GB |
 | `high-accuracy` | Cohere Transcribe 2 F16 | Qwen4 35B-A3B | Same model | 39.60 GB |
 
-All profiles use Silero VAD and Nemotron 3 Diarization. The GNOME extension starts with `lightweight`. Recorder releases the speech models before loading the notes models.
+All profiles use Silero VAD and Nemotron 3 Diarization. The GNOME extension and macOS app start with `lightweight`. Recorder releases the speech models before loading the notes models.
 
 See the [transcription benchmarks](docs/transcription-benchmarks.md) for speed, memory and accuracy.
 
@@ -166,7 +187,7 @@ On Linux, Recorder prefers a discrete Vulkan GPU and falls back to the CPU if a 
 
 ## Architecture
 
-![Frontends such as the GNOME extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library, which captures and decodes audio, optionally cancels echo with Sonora, transcribes, writes notes and exports Markdown. Capture uses PipeWire on Linux or Core Audio on macOS. FFmpeg, speech.cpp, CrispASR and llama.cpp run locally. Models and runtimes are downloaded from Hugging Face and GitHub.](docs/architecture.svg)
+![The GNOME extension and macOS menu bar app start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library, which captures and decodes audio, optionally cancels echo with Sonora, transcribes, writes notes and exports Markdown. Capture uses PipeWire on Linux or Core Audio on macOS. FFmpeg, speech.cpp, CrispASR and llama.cpp run locally. Models and runtimes are downloaded from Hugging Face and GitHub.](docs/architecture.svg)
 
 ## Headless integration
 
@@ -178,10 +199,17 @@ On Linux, Recorder prefers a discrete Vulkan GPU and falls back to the CPU if a 
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+
+# GNOME
 gjs -m tests/gnome/test.js
+
+# macOS
+./scripts/macos-app.sh test
 ```
 
-These need no models, network or audio devices. `./scripts/gnome-extension.sh pack` validates the settings schema and builds the extension archive without installing it.
+These checks need no models, network or audio devices. The frontend tests share a mock CLI.
+
+`./scripts/gnome-extension.sh pack` validates the settings schema and builds the extension archive. On macOS, `./scripts/macos-app.sh build` builds and signs `target/macos-app/Recorder.app`. Neither command installs anything.
 
 Two more tests are opt-in. The first downloads a small model and a runtime. The second needs a prepared `lightweight` cache and a recording with speech.
 
@@ -195,4 +223,4 @@ The [decision records](docs/adr/README.md) explain the design. [RESEARCH.md](RES
 
 ## License
 
-Recorder and its GNOME extension are available under the [MIT License](LICENSE). Sonora uses the [BSD 3-Clause License](docs/licenses/sonora.txt). Downloaded runtimes and models have their own terms. speech.cpp, llama.cpp, CrispASR, Silero VAD and Whisper use the MIT License. Cohere Transcribe 2, Qwen and Gemma 4 use Apache 2.0. Nemotron 3 Diarization uses OpenMDW 1.1.
+Recorder, the GNOME extension and the macOS app are available under the [MIT License](LICENSE). Sonora uses the [BSD 3-Clause License](docs/licenses/sonora.txt). Downloaded runtimes and models have their own terms. speech.cpp, llama.cpp, CrispASR, Silero VAD and Whisper use the MIT License. Cohere Transcribe 2, Qwen and Gemma 4 use Apache 2.0. Nemotron 3 Diarization uses OpenMDW 1.1.

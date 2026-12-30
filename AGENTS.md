@@ -6,6 +6,7 @@ Local Rust meeting transcription and Markdown notes in 14 languages. See [README
 
 - Keep `src/main.rs` focused on CLI arguments, signals and output. Put reusable orchestration in `src/lib.rs`. Frontends rely on the headless API and the [JSONL event stream](docs/integration.md).
 - `gnome-extension/` contains the GNOME Shell panel, preferences and asynchronous CLI controller. Keep settings shared through GSettings and snapshot them at recording start. See [setup](README.md#gnome-shell-top-bar) and [frontend checks](README.md#development).
+- `macos-app/` contains the [macOS menu bar app](README.md#macos-menu-bar). Use SwiftUI’s `MenuBarExtra` and `Settings` scenes. They share settings through `@AppStorage`. `RecorderModel` snapshots UserDefaults at Start. Keep `RecorderJob` independent of UI frameworks. `scripts/macos-app.sh` bundles the CLI.
 - `src/capture.rs` writes paired WAV files for PipeWire on Linux (`src/pipewire.rs`) and Core Audio on macOS (`src/coreaudio.rs` and `src/coreaudio/`). The macOS CLI uses `src/identity.rs` and the `macos/Info.plist` embedded by `build.rs` for permissions.
 - `src/process.rs` runs decoders and inference tools. `src/models.rs` defines model choices for inference and frontend discovery. `src/assets.rs` verifies downloads against `assets.json`.
 - `src/language.rs` lists the languages and export labels. Keep it in sync with the notes and GSettings schemas. `src/text.rs` matches words across scripts.
@@ -27,4 +28,4 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-Default tests need no models, network or audio devices. See [Development](README.md#development) for the GNOME checks and opt-in integration tests.
+On macOS run `./scripts/macos-app.sh test`. Both frontends use `tests/gnome/mock-recorder`. Default tests need no models, network or audio devices. See [Development](README.md#development) for the GNOME checks, app build and opt-in integration tests.

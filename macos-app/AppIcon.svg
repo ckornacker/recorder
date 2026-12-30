@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Recorder</title>
+  <defs>
+    <linearGradient id="background" x2="0" y2="1">
+      <stop stop-color="#394668"/>
+      <stop offset="1" stop-color="#131a32"/>
+    </linearGradient>
+    <linearGradient id="record" x2="0" y2="1">
+      <stop stop-color="#ff826b"/>
+      <stop offset="1" stop-color="#ff354c"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#background)"/>
+  <path d="M213 466v92 M302 381v262 M391 297v430 M633 297v430 M722 381v262 M811 466v92"
+        fill="none" stroke="#fff" stroke-width="54" stroke-linecap="round"/>
+  <circle cx="512" cy="512" r="151" fill="#222c47"/>
+  <circle cx="512" cy="512" r="114" fill="url(#record)"/>
+</svg>

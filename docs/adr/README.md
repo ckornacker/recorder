@@ -22,3 +22,4 @@ The decisions behind Recorder's current behavior.
 | 0015 | [Keep more context around speech for Cohere Q8](0015-cohere-context.md) |
 | 0016 | [Offer acoustic echo cancellation with Sonora](0016-echo-cancellation.md) |
 | 0017 | [Record microphone and playback with Core Audio on macOS](0017-macos-capture.md) |
+| 0018 | [Run the bundled CLI from a macOS menu bar app](0018-macos-menu-bar-app.md) |

@@ -20,6 +20,7 @@ fn check(code: i32) -> io::Result<()> {
 
 /// Called before installing signal handlers or starting any threads.
 pub fn reexec() -> Result<()> {
+    // Apps rely on this name to own permission prompts. See docs/integration.md.
     const GUARD: &str = "RECORDER_DISCLAIMED";
     if env::var_os(GUARD).is_some() {
         unsafe { env::remove_var(GUARD) };

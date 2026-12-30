@@ -31,3 +31,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install --yes gjs libglib2.0-bin
       - run: gjs -m tests/gnome/test.js
       - run: glib-compile-schemas --strict --dry-run gnome-extension/schemas
+
+  macos-app:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./scripts/macos-app.sh test

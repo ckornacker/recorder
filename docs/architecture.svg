@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 800" role="img" aria-labelledby="title desc">
   <title id="title">Recorder architecture</title>
-  <desc id="desc">Frontends such as the GNOME Shell extension start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library. It captures and decodes audio, optionally cancels microphone echo with Sonora, transcribes, writes notes and exports Markdown. Capture uses the PipeWire tools on Linux or Core Audio in the same process on macOS. FFmpeg, speech.cpp, CrispASR and llama.cpp run as separate local processes. Only models and runtimes are downloaded, from Hugging Face and GitHub. Recorder verifies downloads with SHA-256 and private speech.cpp copies with BLAKE3.</desc>
+  <desc id="desc">The GNOME Shell extension and macOS menu bar app start the Recorder CLI and read JSON events. The CLI and Rust programs use the Recorder library. It captures and decodes audio, optionally cancels microphone echo with Sonora, transcribes, writes notes and exports Markdown. Capture uses the PipeWire tools on Linux or Core Audio in the same process on macOS. FFmpeg, speech.cpp, CrispASR and llama.cpp run as separate local processes. Only models and runtimes are downloaded, from Hugging Face and GitHub. Recorder verifies downloads with SHA-256 and private speech.cpp copies with BLAKE3.</desc>
   <style>
     text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
     .name { font-size: 16px; font-weight: 600; text-anchor: middle; }
@@ -46,8 +46,8 @@
   <text class="name" x="145" y="89">GNOME extension</text>
   <text class="note" x="145" y="109">top bar and preferences</text>
   <rect class="box" x="267" y="62" width="203" height="62" rx="6"/>
-  <text class="name" x="368" y="89">Other desktop apps</text>
-  <text class="note" x="368" y="109">in any language</text>
+  <text class="name" x="368" y="89">macOS app</text>
+  <text class="note" x="368" y="109">menu bar and Settings</text>
   <rect class="box" x="490" y="62" width="203" height="62" rx="6"/>
   <text class="name" x="591" y="89">Terminal</text>
   <text class="note" x="591" y="109">interactive use</text>
